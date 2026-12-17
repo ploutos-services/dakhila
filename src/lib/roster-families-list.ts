@@ -2,6 +2,7 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from './db'
 import { persons, rosterFamilies, rosterFamilyTracker, familyEnrollments } from '../tables'
+import { personsReached, type RosterScope } from './roster-scope'
 import { enrollmentStatusGroups } from './roster-enrollment-status'
 import { tenantRules } from './rules-context'
 
@@ -51,7 +52,7 @@ export async function familyIdsWithStatus(tenantId: string, year: number, status
  * their own record, where a null familyId is a parent with no family, who sees none. A deleted family is
  * GONE, so nothing here filters for it.
  */
-export function familiesForList(tenantId: string, scope: 'all' | { familyId: string | null }) {
+export function familiesForList(tenantId: string, scope: RosterScope) {
   const where = scope === 'all'
     ? eq(rosterFamilies.tenantId, tenantId)
     : and(eq(rosterFamilies.tenantId, tenantId), scope.familyId ? eq(rosterFamilies.id, scope.familyId) : isNull(rosterFamilies.id))
@@ -70,11 +71,11 @@ export function familiesForList(tenantId: string, scope: 'all' | { familyId: str
 }
 
 /** Every live person of the tenant: name, family and address. */
-export function tenantPersonsBrief(tenantId: string) {
+export function tenantPersonsBrief(tenantId: string, scope: RosterScope) {
   return db
     .select({ id: persons.id, firstName: persons.firstName, lastName: persons.lastName, familyId: persons.familyId, email: persons.email })
     .from(persons)
-    .where(and(eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
+    .where(and(eq(persons.tenantId, tenantId), isNull(persons.deletedAt), scope === 'all' ? undefined : personsReached(scope)))
 }
 
 /** A family's row and its live members, whole — what the family form edits; null when not the tenant's. */

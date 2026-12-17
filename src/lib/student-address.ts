@@ -32,7 +32,7 @@
 // do not use a school-issued address. Own or borrowed, such an address resolves to
 // none, and the map shows the child as having no address.
 
-import { isTeacherDomainAddress } from './teacher-classroom-address'
+import { isTeacherDomainAddress } from './teacher-classroom-rule'
 
 /** 1 = use the mother's address, 2 = use the father's. Anything else = their own. */
 export const GUARDIAN_MOTHER = 1

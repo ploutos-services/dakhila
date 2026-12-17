@@ -3,7 +3,7 @@
 import { db } from './db'
 import { persons, rosterFamilies } from '../tables'
 import { eq, and, isNull, or, sql } from 'drizzle-orm'
-import { isTeacherDomainAddress } from './teacher-classroom-address'
+import { isTeacherDomainAddress } from './teacher-classroom-rule'
 import { isDuplicatePhoneError, DUPLICATE_PHONE_MESSAGE } from './db-errors'
 import { nextLegacyFamilyId } from './roster-families'
 import { birthId } from './registry-id'

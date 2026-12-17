@@ -28,7 +28,7 @@
 // free of the caller's and makes buildFamilyMap a pure function with no store behind it.
 import type { FamilyCard } from './three-universes'
 import { runThreeUniverses } from './three-universes-load'
-import { teacherClassroomAddress } from './teacher-classroom-address'
+import { teacherClassroomAddress } from './teacher-classroom-rule'
 
 // The map row a family may be told about itself. `personKey` is a person UUID — opaque,
 // stable, carries no personal data; it lines up with `students[].key` in the same payload.

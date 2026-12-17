@@ -1,9 +1,6 @@
 // THE NEWSLETTERS TABLE'S ROWS, READ FROM THE STORE — apart from the reader of Google, so a reader of stored postings
 // imports no Google client, secret or run: the roster API's person read reads these and nothing else.
-import { inArray } from 'drizzle-orm'
-import { db } from './db'
 import { tenantTimezone } from './tenant'
-import { persons } from '../tables'
 import { mirrorCourses } from './classroom-mirror'
 import { ports, type Posting } from '../ports'
 import type { RunResult } from './three-universes'
@@ -61,20 +58,23 @@ export type NewsletterRow = {
  * THE NEWSLETTERS' ROWS, one shape for every reader that shows them. Dates in the
  * tenant's zone; the author and the classes are the links stored on each row.
  */
-export async function newsletterRows(tenantId: string, filter: NewsletterFilter = {}): Promise<{ rows: NewsletterRow[]; classes: number }> {
+/** The roster names of the given persons, by id. The caller fills it: the roster's own process reads its table
+ *  (person-names-store.ts), a host asks person.names, so this file reads no `persons`. */
+export type PersonNames = (tenantId: string, ids: string[]) => Promise<Map<string, string>>
+
+export async function newsletterRows(tenantId: string, filter: NewsletterFilter, names: PersonNames): Promise<{ rows: NewsletterRow[]; classes: number }> {
   const zone = await tenantTimezone(tenantId)
   if (!zone) throw new Error(`no live tenant ${tenantId}, so no time zone to date its postings in`)
   const stored = await listNewsletters(tenantId, filter, zone)
   const day = { format: (at: Date) => isoDayIn(at, zone) }
   // The stored author link, named by the person's roster name.
   const personIds = [...new Set(stored.map(r => r.authorPersonId).filter((x): x is string => !!x))]
-  const names = new Map((personIds.length ? await db.select({ id: persons.id, first: persons.firstName, last: persons.lastName })
-    .from(persons).where(inArray(persons.id, personIds)) : []).map(p => [p.id, [p.first, p.last].filter(Boolean).join(' ')]))
+  const named = personIds.length ? await names(tenantId, personIds) : new Map<string, string>()
   // Classrooms the host holds a page for: the Classroom sync's rows (this session's). Archived ones have none.
   const courseIds = [...new Set(stored.map(r => r.courseId))]
   const held = new Set((await mirrorCourses(courseIds)).map(c => c.id))
   const rows = stored.map(r => {
-    const personName = r.authorPersonId ? names.get(r.authorPersonId) : undefined
+    const personName = r.authorPersonId ? named.get(r.authorPersonId) : undefined
     return {
       id: r.id,
       posted: r.googleCreatedAt ? day.format(r.googleCreatedAt) : '',

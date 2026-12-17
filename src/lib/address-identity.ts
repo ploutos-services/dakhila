@@ -29,10 +29,7 @@ export type AddressIdentity =
   /** Nobody here. */
   | { kind: 'unknown' }
 
-/** What a caller is told when they arrive with a classroom address. Never prints the primary
- *  address: the door says WHICH address to use, not what it is. */
-export const CLASSROOM_ADDRESS_MESSAGE =
-  'We know you, but this is your classroom address. Please sign in here with your primary email address.'
+export { CLASSROOM_ADDRESS_MESSAGE } from './address-words'
 
 const clean = (email: string) => email.trim().toLowerCase()
 const nameOf = (p: { firstName: string; lastName: string | null }) =>

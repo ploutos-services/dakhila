@@ -20,7 +20,7 @@ import { currentAcademicYear, enrollmentYear } from './years'
 import { yearRules } from './year-context'
 import { ports } from '../ports'
 import { courseRules, tenantRules } from './rules-context'
-import { teacherClassroomAddress } from './teacher-classroom-address'
+import { teacherClassroomAddress } from './teacher-classroom-rule'
 import { workspaceDomain } from './role-mailbox'
 import { hostPage } from './host'
 

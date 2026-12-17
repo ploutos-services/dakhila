@@ -25,6 +25,10 @@ export type Identity = {
   /** The header naming a run (runs.ts) beside the host application's certificate, with no token. Believed only from
    *  the host application of this deployment, and only on an operation whose `runs` name it. */
   runHeader: string
+  /** The application whose certificate may call the run `proof` (runs.ts), and only on a tenant whose row says
+   *  `synthetic: true`: the host's production proof. Absent, no
+   *  proof run is admitted. */
+  proofApplication?: string
   /** Where the door's access token carries roles, as dotted claim paths tried in order (the first that holds a value
    *  is read; `{audience}` stands for the roster's audience): the roles the door gives for the roster, and the roles it
    *  gives across applications. */
@@ -402,7 +406,11 @@ export type SchoolRules = {
 }
 
 /** A tenant as the roster reads it. */
-export type TenantRow = { id: string; slug: string; timezone: string; longName: string }
+export type TenantRow = {
+  id: string; slug: string; timezone: string; longName: string
+  /** A tenant of fake rows only, for the host's proof; the run `proof` acts nowhere else. Absent means not synthetic. */
+  synthetic?: boolean
+}
 
 /** The values a tenant brings for the roster, for this environment where the host binds one to an environment: the lead teacher's
  *  address, the directory's domain, the roster's own public address, the school's website, the payment page's QR

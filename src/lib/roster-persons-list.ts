@@ -3,6 +3,7 @@
 import { and, asc, eq, ilike, isNull, or, sql } from 'drizzle-orm'
 import { db } from './db'
 import { persons, rosterFamilies } from '../tables'
+import { personsReached, type RosterScope } from './roster-scope'
 
 /**
  * One page of live persons, by last then first name, and the count per role under the search alone (the role filter
@@ -11,7 +12,7 @@ import { persons, rosterFamilies } from '../tables'
  */
 export async function personsPage(
   tenantId: string,
-  scope: 'all' | { familyId: string | null },
+  scope: RosterScope,
   opts: { q: string; role: string; limit: number; offset: number },
 ) {
   const baseClause = scope === 'all'
@@ -19,7 +20,7 @@ export async function personsPage(
     : and(
         eq(persons.tenantId, tenantId),
         isNull(persons.deletedAt),
-        scope.familyId ? eq(persons.familyId, scope.familyId) : isNull(persons.familyId),
+        personsReached(scope),
       )
   const trimmed = opts.q.trim()
   const searchClause = trimmed

@@ -1,6 +1,7 @@
 // THE CLASSES AND TEACHERS, READ (lib/roster-classes-view.ts, roster-teachers-view.ts, roster-classes.ts), each with
 // its who-may. The reader groups and labels the rows.
-import { may } from './access'
+import { may, ownFamilyOf, reachesClass } from './access'
+import { classIdsReachedBy } from './lib/roster-roles'
 import type { PersonCall, Route } from './routes'
 import { badRequest, notFound, ok, S } from './op'
 import { getDistinctYears, classDeletionBlockers } from './lib/roster-classes'
@@ -54,13 +55,13 @@ export const CLASS_READ_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/classes/{id}/roster`, operationId: 'class.roster',
     summary: "A class's page: the class, its teachers, its students with whether each joined its Classroom, and — to a roster reader — its families' contact cards; when the joined check refused, the refusal and the names it names; to a roster deleter, why the class cannot be deleted. 404 when the class is not this tenant's.",
-    permission: 'roster.read', alsoAllowed: 'household.read (the families come to roster.read alone)',
-    allowed: async c => may(c.caller, 'roster.read') || may(c.caller, 'household.read'),
+    permission: 'roster.read', alsoAllowed: "a teacher of the class, and a caller whose own family has a student in it (the families come to roster.read alone); any other class is not found",
+    allowed: async () => true,
     response: S.row("the class roster (src/lib/class-roster.ts ClassRoster) with `joined` given as `joinedRefusal` (the run's refusal or null), `rejectionNames` (person id to name) and `deletionBlockers`"),
     handle: async c => {
       const pc = c as PersonCall
       const r = await classRoster(c.tenant.id, c.params.id)
-      if (!r) return notFound('no such class in this tenant')
+      if (!r || !(await reachesClass(pc.store, pc.caller, c.params.id))) return notFound('no such class in this tenant')
       const { joined, families, ...rest } = r
       const refusal = joined.refusal
       return ok({
@@ -75,10 +76,10 @@ export const CLASS_READ_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/classes/year/{year}`, operationId: 'class.year',
     summary: "A year's classes with their enrolment and Classroom, their teachers' names, how many children the year holds, and every year with classes, newest first. A roster writer also hears the catalog and everyone who could teach; with `all` set, a roster deleter hears which empty classes may be deleted.",
-    permission: 'roster.read', alsoAllowed: 'household.read',
+    permission: 'roster.read', alsoAllowed: "a caller without roster.read: only the classes they teach or their own family's students are in",
     textParams: ['year'],
     query: { all: S.str },
-    allowed: async c => may(c.caller, 'roster.read') || may(c.caller, 'household.read'),
+    allowed: async () => true,
     response: S.obj({
       years: S.list(S.num),
       classes: S.list(S.row('a class with its catalog fields, enrolmentCount and Classroom (src/lib/roster-classes-view.ts classesOfYearWithEnrolment)')),
@@ -93,7 +94,7 @@ export const CLASS_READ_ROUTES: Route[] = [
       const year = yearOf(c.params.year)
       if (year === null) return badRequest('year must be a number')
       const canWrite = may(pc.caller, 'roster.write')
-      const [years, classes, teachers, studentCount, courses, candidates] = await Promise.all([
+      const [years, everyClass, everyTeacher, studentCount, courses, candidates] = await Promise.all([
         getDistinctYears(c.tenant.id),
         classesOfYearWithEnrolment(c.tenant.id, year),
         classTeacherNamesOfYear(c.tenant.id, year),
@@ -101,6 +102,10 @@ export const CLASS_READ_ROUTES: Route[] = [
         canWrite ? tenantCatalogCourses(c.tenant.id) : Promise.resolve([]),
         canWrite ? teacherCandidates(c.tenant.id) : Promise.resolve([]),
       ])
+      // A caller without roster.read hears only the classes they reach.
+      const reached = may(pc.caller, 'roster.read') ? null : await classIdsReachedBy(pc.caller.email, c.tenant.id, await ownFamilyOf(pc.store, pc.caller))
+      const classes = reached ? everyClass.filter(k => reached.has(k.id)) : everyClass
+      const teachers = reached ? everyTeacher.filter(t => reached.has(t.classId)) : everyTeacher
       // The delete rule is asked only of the empty classes, which are answered only with `all`.
       const deletable: string[] = []
       if (c.query.all === '1' && may(pc.caller, 'roster.delete')) {

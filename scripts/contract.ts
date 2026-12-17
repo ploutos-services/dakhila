@@ -61,10 +61,15 @@ export function contract(): Record<string, unknown> {
   }
   paths['/api/health'] = {
     get: {
-      operationId: 'health', summary: "Open: the process answers, and whether the door's discovery was read.", security: [],
-      responses: { 200: { description: 'up', content: { 'application/json': { schema: {
-        type: 'object', required: ['status', 'door'], properties: { status: { type: 'string' }, door: { type: 'string' } },
-      } } } } },
+      operationId: 'health', summary: "Open: whether the roster can serve — its store answers a query and the door's discovery was read.", security: [],
+      responses: {
+        200: { description: 'both hold', content: { 'application/json': { schema: {
+          type: 'object', required: ['status', 'door', 'store'], properties: { status: { type: 'string' }, door: { type: 'string' }, store: { type: 'string' } },
+        } } } },
+        503: { description: 'the store or the door is not reached, named', content: { 'application/json': { schema: {
+          type: 'object', required: ['status', 'door', 'store'], properties: { status: { type: 'string' }, door: { type: 'string' }, store: { type: 'string' } },
+        } } } },
+      },
     },
   }
   return {

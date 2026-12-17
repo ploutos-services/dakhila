@@ -8,6 +8,8 @@ import { derivedFromRows, familyIdOfIn } from './lib/access-rows'
 import { ports } from './ports'
 import type { Store } from './store'
 import type { Verified } from './token'
+import { classIdsReachedBy, getTeacherStudentIds } from './lib/roster-roles'
+import type { RosterScope } from './lib/roster-scope'
 
 export type Caller = { userId: string; email: string; tenantId: string; slug: string; active: RoleName[] }
 
@@ -35,4 +37,21 @@ export function may(c: Caller, permission: Permission): boolean {
 /** The caller's own family in the tenant: their live person's family, matched by address (no role asked). */
 export async function ownFamilyOf(store: Store, c: Caller): Promise<string | null> {
   return familyIdOfIn(store, c.email, c.tenantId)
+}
+
+/** The scope of the caller's roster reads (lib/roster-scope.ts): the whole school for roster.read, else their own
+ *  family and, for a teacher, this school year's students of their classes. */
+export async function scopeOfCaller(store: Store, c: Caller): Promise<RosterScope> {
+  if (may(c, 'roster.read')) return 'all'
+  const [familyId, studentIds] = await Promise.all([
+    ownFamilyOf(store, c),
+    c.active.includes('teacher') ? getTeacherStudentIds(c.email, c.tenantId) : Promise.resolve([]),
+  ])
+  return { familyId, studentIds }
+}
+
+/** Whether the caller reaches a class: roster.read, a class they teach, or one their own family's students are in. */
+export async function reachesClass(store: Store, c: Caller, classId: string): Promise<boolean> {
+  if (may(c, 'roster.read')) return true
+  return (await classIdsReachedBy(c.email, c.tenantId, await ownFamilyOf(store, c))).has(classId)
 }

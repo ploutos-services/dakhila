@@ -11,7 +11,7 @@
 // without a DB); runThreeUniverses() (three-universes-load.ts) loads the tenant's rows and calls it.
 
 import { resolveStudentAddress } from './student-address'
-import { teacherClassroomAddress } from './teacher-classroom-address'
+import { teacherClassroomAddress } from './teacher-classroom-rule'
 import { byCode, byName } from './zoned'
 
 // ---------------------------------------------------------------------------

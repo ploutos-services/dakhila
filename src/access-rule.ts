@@ -28,7 +28,7 @@ export const ROLE_BUNDLES: Record<RoleName, Permission[]> = {
   // Everything in the school but the owner's acts.
   principal: every(['tenant']),
   // Money and what it is for: the bursar's work, refunds approved, and families and enrollment read.
-  accounting: ['bursar.read', 'bursar.write', 'bursar.approve', 'enrollment.read', 'roster.read'],
+  accounting: ['bursar.read', 'bursar.write', 'bursar.approve'],
   // The back office, read only.
   'office-reader': ['bursar.read'],
   // Volunteering work and events.
@@ -36,7 +36,7 @@ export const ROLE_BUNDLES: Record<RoleName, Permission[]> = {
   'genealogy-reader': ['genealogy.read'],
   'genealogy-editor': objectAll('genealogy'),
   // A current teacher: every family read, placement, the Classroom views, every class's postings, the Drive searched.
-  teacher: ['roster.read', 'placement.read', 'placement.write', 'google.read', 'newsletter.read', 'drive.read'],
+  teacher: ['placement.read', 'placement.write', 'google.read', 'newsletter.read', 'drive.read'],
   // Their own household only.
   family: ['household.read'],
 }
@@ -46,12 +46,12 @@ export const ROLE_BUNDLES: Record<RoleName, Permission[]> = {
 export const ROLE_WORDS: Record<RoleName, string> = {
   owner: 'Everything in the tenant, the owner\'s own acts included.',
   principal: 'Everything in the school but the owner\'s acts.',
-  accounting: 'Money and what it is for: the bursar\'s work, refunds approved, and families and enrollment read.',
+  accounting: 'Money and what it is for: the bursar\'s work and refunds approved.',
   'office-reader': 'The back office, read only.',
   coordinator: 'Volunteering work and events.',
   'genealogy-reader': 'The family tree, read.',
   'genealogy-editor': 'The family tree, read and changed.',
-  teacher: 'A current teacher: every family read, placement, the Classroom views, every class\'s postings, the Drive searched.',
+  teacher: 'A current teacher: their own students, placement, the Classroom views, every class\'s postings, the Drive searched.',
   family: 'Their own household only.',
 }
 

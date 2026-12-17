@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle
 import { may } from './access'
 import type { Call, Route } from './routes'
 import { BodyRefused, field, notFound, ok, S } from './op'
-import { persons, rosterAvailableClasses, rosterFamilies, rosterTeachers } from './tables'
+import { cashEnrollmentPayments, familyEnrollments, persons, rosterAvailableClasses, rosterFamilies, rosterRoles, rosterTeachers } from './tables'
 import { resolveAddressIdentity } from './lib/address-identity'
 import { teacherClassroomAddress, teacherClassroomAddressSql } from './lib/teacher-classroom-address'
 import { workspaceDomain } from './lib/role-mailbox'
@@ -85,6 +85,8 @@ export const HOST_READ_ROUTES: Route[] = [
     method: 'POST', path: `${T}/persons/names`, operationId: 'person.names',
     summary: "First and last names of the given persons in the tenant, deleted persons included, so ids held in older records still resolve.",
     permission: 'google.read',
+    // The host names a newsletter's author for every reader of the posting, a family among them.
+    runs: ['newsletter-authors'],
     request: S.obj({ ids: S.list(S.uuid) }),
     allowed: async c => may(c.caller, 'google.read'),
     response: S.list(S.obj({ id: S.uuid, firstName: S.str, lastName: S.nullable(S.str) })),
@@ -203,6 +205,90 @@ export const HOST_READ_ROUTES: Route[] = [
         out.set(r.classId, k)
       }
       return ok([...out.values()])
+    },
+  },
+  {
+    // THE ROLE DIRECTORY, for the host's sends: the
+    // host sends as a tenant's role and reads that role's mailbox here, not from this table.
+    method: 'GET', path: `${T}/roles/directory`, operationId: 'role.directory',
+    summary: "The tenant's role mailboxes by slug: each role's slug and its address (null when the tenant declares none).",
+    permission: 'roster.write',
+    runs: ['role-mailboxes'],
+    allowed: async c => may(c.caller, 'roster.write'),
+    response: S.list(S.obj({ slug: S.str, email: S.nullable(S.str) })),
+    handle: async c => ok(await c.store.select({ slug: rosterRoles.slug, email: rosterRoles.email }).from(rosterRoles)
+      .where(eq(rosterRoles.tenantId, c.tenant.id)).orderBy(asc(rosterRoles.slug))),
+  },
+  {
+    // IS THIS ADDRESS A PERSON'S: a role mailbox must never be one; the host refuses a role
+    // or sender that a live person of the tenant holds, as their email or their school (Classroom) email.
+    method: 'POST', path: `${T}/persons/holding`, operationId: 'role.personHolding',
+    summary: "Whether a live person of the tenant holds the address, lower-cased and trimmed, as their email or their school (Classroom) email: the person's id and which, or null.",
+    permission: 'roster.read',
+    runs: ['role-mailboxes'],
+    request: S.obj({ address: S.str }),
+    allowed: async c => may(c.caller, 'roster.read'),
+    response: S.obj({ person: S.nullable(S.obj({ id: S.uuid, as: S.str })) }),
+    handle: async c => {
+      const a = lc(field.str(c.body, 'address'))
+      if (!a) return ok({ person: null })
+      const [p] = await c.store.select({ id: persons.id, email: persons.email }).from(persons).where(and(
+        eq(persons.tenantId, c.tenant.id), isNull(persons.deletedAt),
+        or(eq(sql`lower(trim(${persons.email}))`, a), eq(sql`lower(trim(${persons.classroomEmail}))`, a)),
+      )).orderBy(asc(persons.id)).limit(1)
+      return ok({ person: p ? { id: p.id, as: lc(p.email) === a ? 'email' : 'classroom email' } : null })
+    },
+  },
+  {
+    // CASH'S LEDGER, BY TRANSACTION: the host's
+    // ledger prints, beside each of its own transactions, the enrollment payment booked to it; it reads them here.
+    method: 'POST', path: `${T}/cash/enrollment-payments`, operationId: 'cash.enrollmentPayments',
+    summary: "The enrollment payments booked to the given ledger transactions: each one's transaction, processing fee, method, school year and family (id and number); and feeTotal, the processing fees of every payment of the tenant booked to a transaction.",
+    permission: 'bursar.read',
+    runs: ['cash-ledger'],
+    request: S.obj({ transactionIds: S.list(S.str) }),
+    allowed: async c => may(c.caller, 'bursar.read'),
+    response: S.obj({
+      payments: S.list(S.obj({
+        transactionId: S.uuid, processingFee: S.nullable(S.str), method: S.str, year: S.nullable(S.num),
+        familyId: S.nullable(S.uuid), legacyFamilyId: S.nullable(S.num),
+      })),
+      feeTotal: S.nullable(S.str),
+    }),
+    handle: async c => {
+      const asked = ids(c.body, 'transactionIds')
+      const [payments, [total]] = await Promise.all([
+        asked.length ? c.store.select({
+          transactionId: cashEnrollmentPayments.transactionId, processingFee: cashEnrollmentPayments.processingFee,
+          method: cashEnrollmentPayments.method, year: familyEnrollments.year,
+          familyId: rosterFamilies.id, legacyFamilyId: rosterFamilies.legacyFamilyId,
+        }).from(cashEnrollmentPayments)
+          .leftJoin(familyEnrollments, eq(familyEnrollments.id, cashEnrollmentPayments.enrollmentId))
+          .leftJoin(rosterFamilies, eq(rosterFamilies.id, familyEnrollments.familyId))
+          .where(and(eq(cashEnrollmentPayments.tenantId, c.tenant.id), inArray(cashEnrollmentPayments.transactionId, asked)))
+          .orderBy(asc(cashEnrollmentPayments.transactionId)) : Promise.resolve([]),
+        c.store.select({ total: sql<string | null>`sum(${cashEnrollmentPayments.processingFee})` }).from(cashEnrollmentPayments)
+          .where(and(eq(cashEnrollmentPayments.tenantId, c.tenant.id), isNotNull(cashEnrollmentPayments.transactionId))),
+      ])
+      return ok({ payments, feeTotal: total?.total ?? null })
+    },
+  },
+  {
+    // THE ROSTER LINK: the host lets an address into
+    // a link tenant when a person there holds it as their email, deleted or not. The host asks here, not its tables.
+    method: 'POST', path: `${T}/persons/addresses-held`, operationId: 'person.addressesHeld',
+    summary: "Of the addresses asked, those a person of the tenant holds as their email: lower-cased and trimmed, deleted persons included.",
+    permission: 'roster.read',
+    runs: ['link-reach'],
+    request: S.obj({ addresses: S.list(S.str) }),
+    allowed: async c => may(c.caller, 'roster.read'),
+    response: S.obj({ held: S.list(S.str) }),
+    handle: async c => {
+      const asked = [...new Set(field.strs(c.body, 'addresses').map(lc).filter(Boolean))]
+      if (!asked.length) return ok({ held: [] })
+      const rows = await c.store.selectDistinct({ a: sql<string>`lower(trim(${persons.email}))` }).from(persons)
+        .where(and(eq(persons.tenantId, c.tenant.id), inArray(sql`lower(trim(${persons.email}))`, asked)))
+      return ok({ held: rows.map(r => r.a).sort() })
     },
   },
 ]

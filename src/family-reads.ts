@@ -1,6 +1,6 @@
 // THE ROSTER'S FAMILY READS: the families list, a family's fields for editing, the enrollment tracker and the
 // principal's enrollment summary, each with its who-may. The reader keeps its words and its layout.
-import { may, ownFamilyOf } from './access'
+import { may, ownFamilyOf, scopeOfCaller } from './access'
 import type { PersonCall, Route } from './routes'
 import { badRequest, notFound, ok, S } from './op'
 import { familyRecipients, schoolYearRecipientsForPerson } from './lib/family-recipients'
@@ -20,12 +20,13 @@ const LIST = S.obj({
  *  are asked (a reader's filter only). */
 async function list(c: PersonCall, year: number | null, status: string | null) {
   const reader = may(c.caller, 'roster.read')
-  let families = await familiesForList(c.tenant.id, reader ? 'all' : { familyId: await ownFamilyOf(c.store, c.caller) })
+  const scope = await scopeOfCaller(c.store, c.caller)
+  let families = await familiesForList(c.tenant.id, scope)
   if (reader && year && status) {
     const ids = await familyIdsWithStatus(c.tenant.id, year, status)
     families = families.filter(f => ids.has(f.id))
   }
-  return ok({ families, persons: await tenantPersonsBrief(c.tenant.id) })
+  return ok({ families, persons: await tenantPersonsBrief(c.tenant.id, scope) })
 }
 
 const YEARS = (n: number) => Array.from({ length: n })

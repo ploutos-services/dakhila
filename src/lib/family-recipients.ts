@@ -19,7 +19,7 @@ import {
   familyEnrollments, familyEnrollmentStudents,
 } from '../tables'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
-import { isTeacherDomainAddress } from './teacher-classroom-address'
+import { isTeacherDomainAddress } from './teacher-classroom-rule'
 import { academicYearOf } from './year-context'
 import { getTenantById } from './tenant'
 import { workspaceDomain } from './role-mailbox'

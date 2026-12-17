@@ -252,13 +252,22 @@ export const rosterEvents = pgTable('roster_events', {
   createdAt:            timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
-// Lookup table for event type bitmask values
+// THE PROOF'S MARKS: proof.roundTrip writes one, reads it back and
+// deletes it, so the table is empty between runs. Only the run proof writes it, on a synthetic tenant.
+export const rosterProofMarks = pgTable('roster_proof_marks', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  tenantId:    uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
+  madeAt:      timestamp('made_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// Lookup table for event type bitmask values. Each tenant numbers its own types, so the key is (tenant, id): every
+// reader already joins on both.
 export const rosterEventTypes = pgTable('roster_event_types', {
-  id:          integer('id').primaryKey(),              // power of 2: 1, 2, 4, 8 …
+  id:          integer('id').notNull(),                 // power of 2: 1, 2, 4, 8 …
   tenantId:    uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
   name:        text('name').notNull(),
   createdAt:   timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, (t) => [primaryKey({ columns: [t.tenantId, t.id] })])
 
 // Per-family enrollment status for each school year
 // enrollmentStatus: one of the school's status codes (SchoolRules.codes.enrollmentStatus), never renumbered

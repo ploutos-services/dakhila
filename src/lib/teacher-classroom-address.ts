@@ -16,27 +16,8 @@ import { workspaceDomain } from './role-mailbox'
 // THE DOMAIN IS THE TENANT'S: teacher accounts are minted in the tenant's directory domain, the tenant
 // value `workspace-domain` (read with workspaceDomain(tenantId)), and every rule below takes it as an argument.
 
-/** Is this a teacher-domain address? Children of a teacher are not allowed to
- *  use the teacher-domain address — a student never stands on one, own or borrowed. */
-export function isTeacherDomainAddress(address: string, domain: string): boolean {
-  return address.trim().toLowerCase().endsWith(`@${domain.trim().toLowerCase()}`)
-}
-
-export type HasClassroomEmail = { email: string | null | undefined; classroomEmail: string | null | undefined }
-
-/**
- * The teacher's school-domain address, or null when they have none.
- *
- * A PRIMARY address in the teacher domain IS the classroom address: if the primary email
- * address is in the teacher domain, the other column is irrelevant. Otherwise the
- * generated column.
- */
-export function teacherClassroomAddress(p: HasClassroomEmail, domain: string): string | null {
-  const primary = p.email?.trim().toLowerCase()
-  if (primary && isTeacherDomainAddress(primary, domain)) return primary
-  const a = p.classroomEmail?.trim().toLowerCase()
-  return a ? a : null
-}
+export { isTeacherDomainAddress, teacherClassroomAddress, type HasClassroomEmail } from './teacher-classroom-rule'
+import { teacherClassroomAddress } from './teacher-classroom-rule'
 
 /** The same rule as a SQL expression on `persons`, for a where clause: NULL when the teacher has none. */
 export const teacherClassroomAddressSql = (domain: string) => sql<string | null>`coalesce(

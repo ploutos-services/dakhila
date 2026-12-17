@@ -98,3 +98,24 @@ export async function personOfAddress(tenantId: string, email: string): Promise<
     .limit(1)
   return person ?? null
 }
+
+/** The classes a caller without roster.read reaches: those they teach (the person whose address they signed in with)
+ *  and those their own family's students are enrolled in. */
+export async function classIdsReachedBy(email: string, tenantId: string, familyId: string | null): Promise<Set<string>> {
+  const taught = await db
+    .select({ classId: rosterTeachers.classId })
+    .from(rosterTeachers)
+    .innerJoin(persons, eq(persons.id, rosterTeachers.personId))
+    .where(and(eq(persons.tenantId, tenantId), sql`lower(${persons.email}) = lower(${email})`, isNull(persons.deletedAt)))
+  const own = familyId
+    ? await db
+        .select({ classId: rosterEnrollments.classId })
+        .from(rosterEnrollments)
+        .innerJoin(persons, eq(persons.id, rosterEnrollments.studentId))
+        .where(and(
+          eq(persons.tenantId, tenantId), eq(persons.familyId, familyId), isNull(persons.deletedAt),
+          isNull(rosterEnrollments.droppedOutAt), isNull(rosterEnrollments.deletedAt),
+        ))
+    : []
+  return new Set([...taught, ...own].map(r => r.classId))
+}

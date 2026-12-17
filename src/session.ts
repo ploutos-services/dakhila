@@ -10,6 +10,7 @@ import { dashboardPersonId } from './lib/dashboard-person'
 import { schoolAddressOfSignedIn } from './lib/teacher-classroom-address'
 import { resolveAddressIdentity } from './lib/address-identity'
 import { getFamilySchedule } from './lib/roster-classes'
+import { derivedFromRows } from './lib/access-rows'
 import { isSchoolDate } from './lib/calendar'
 
 export const SESSION_ROUTES: Route[] = [
@@ -31,6 +32,27 @@ export const SESSION_ROUTES: Route[] = [
         dashboardPersonId(c.tenant.id, email), schoolAddressOfSignedIn(c.tenant.id, email), resolveAddressIdentity(c.tenant.id, email),
       ])
       return ok({ familyId, familyOfAddress: family, dashboardPersonId: dashboardPerson, schoolAddress, identity })
+    },
+  },
+  {
+    // Teacher and family, derived from the roster's rows, and the caller's own family: what the host keeps with the
+    // person's session and reads on every page after. The same
+    // rule the roster applies to its own callers (access.ts callerIn): one copy.
+    method: 'GET', path: '/v1/tenants/{slug}/me/roles', operationId: 'me.roles',
+    summary: "The caller's roles derived from the roster's rows (teacher, family), their own family and their school (teacher-domain) address in the tenant, by the address they signed in with. Asked once per session; a host keeps the answer until the person signs in again.",
+    permission: null, alsoAllowed: 'the signed-in person: their own roles, found by the address they signed in with',
+    addressOnly: true,
+    allowed: async () => true,
+    response: S.obj({ roles: S.list(S.str), familyId: S.nullable(S.uuid), schoolAddress: S.nullable(S.str) }),
+    handle: async c => {
+      const email = (c as PersonCall).caller.email
+      const [roles, familyId, schoolAddress] = await Promise.all([
+        derivedFromRows(c.store, c.tenant.id, email, () => academicYearOf(c.tenant.id)),
+        getUserFamilyId(email, c.tenant.id),
+        // A tenant with no directory domain has no school address.
+        schoolAddressOfSignedIn(c.tenant.id, email).catch(() => null),
+      ])
+      return ok({ roles, familyId, schoolAddress })
     },
   },
   {

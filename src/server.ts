@@ -8,7 +8,7 @@
 //                 the host's public doors — no token, and the certificate header naming the host application of this API's own deployment:
 //                 the operations MARKED public-door, and no other. A certificate of another deployment is refused;
 //                 a run — that certificate and the run header (runs.ts): the operations whose `runs` name it.
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { chmodSync, rmSync } from 'node:fs'
 import { getTenantBySlug } from './lib/tenant'
 import { ports, type Actor } from './ports'
@@ -17,6 +17,7 @@ import { verifyBearer, doorReachable } from './token'
 import { callerIn, may, userOf } from './access'
 import { match, type PersonCall } from './routes'
 import { BodyRefused } from './op'
+import { sql } from 'drizzle-orm'
 import { isRun } from './runs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -39,6 +40,17 @@ export function isHostHere(subject: string | undefined): boolean {
   const id = ports().identity
   try {
     return id.applicationOf(subject) === id.hostApplication && id.deploymentOf(subject) === id.ownDeployment()
+  } catch {
+    return false
+  }
+}
+
+/** The host's proof certificate of this deployment (Identity.proofApplication); false where the host names none. */
+export function isProofHere(subject: string | undefined): boolean {
+  const id = ports().identity
+  if (!subject || !id.proofApplication) return false
+  try {
+    return id.applicationOf(subject) === id.proofApplication && id.deploymentOf(subject) === id.ownDeployment()
   } catch {
     return false
   }
@@ -85,7 +97,11 @@ async function answerRun(req: Request, run: string, named: (operationId: string)
     return { status: 400, body: fail('bad_request', 'one caller per call: one run header, and no token beside it') }
   }
   const subject = header(req, ports().identity.certificateHeader)
-  if (!isHostHere(subject)) return { status: 403, body: fail('forbidden', `${subject ?? 'a call with no certificate'} may not name a run`) }
+  // The run `proof` takes the host's proof certificate and nothing else; every other run the host's own.
+  const proof = run === 'proof'
+  if (proof ? !isProofHere(subject) : !isHostHere(subject)) {
+    return { status: 403, body: fail('forbidden', `${subject ?? 'a call with no certificate'} may not name ${proof ? 'the run proof' : 'a run'}`) }
+  }
   if (route.publicDoor) return { status: 403, body: fail('forbidden', `${route.operationId} is the host's public door: no run calls it`) }
   if (!isRun(run) || !route.runs?.includes(run)) return { status: 403, body: fail('forbidden', `${isRun(run) ? run : 'that run'} may not call ${route.operationId}`) }
 
@@ -96,6 +112,7 @@ async function answerRun(req: Request, run: string, named: (operationId: string)
   if (!parsed.ok) return { status: 400, body: fail('bad_request', 'the body is not JSON') }
   const tenant = await getTenantBySlug(params.slug)
   if (!tenant) return { status: 404, body: fail('not_found', 'no such tenant') }
+  if (proof && tenant.synthetic !== true) return { status: 403, body: fail('forbidden', `the run proof acts on a synthetic tenant only; ${tenant.slug} is not one`) }
   if (Object.entries(params).some(([n, v]) => n !== 'slug' && !UUID.test(v) && !route.textParams?.includes(n))) {
     return { status: 404, body: fail('not_found', 'no such record') }
   }
@@ -108,12 +125,21 @@ async function answerRun(req: Request, run: string, named: (operationId: string)
   }
 }
 
+/**
+ * `/api/health`: whether the roster can serve — its store answers a query, and the
+ * door's discovery is read so a token can be verified. Either failing is 503, named; 200 means both hold.
+ */
+export async function health(): Promise<{ status: number; body: { status: string; door: string; store: string } }> {
+  const door = await doorReachable()
+  const store = await Promise.resolve().then(() => storeOf().execute(sql`select 1`))
+    .then(() => 'read', (e: unknown) => `not reached: ${e instanceof Error ? e.message : String(e)}`)
+  const ok = door && store === 'read'
+  return { status: ok ? 200 : 503, body: { status: ok ? 'ok' : 'error', door: door ? 'discovery read' : 'not reached', store } }
+}
+
 async function answerOf(req: Request): Promise<{ status: number; body: unknown }> {
   const path = new URL(req.url || '/', 'http://roster.invalid').pathname
-  if (path === '/api/health') {
-    const door = await doorReachable()
-    return { status: 200, body: { status: 'ok', door: door ? 'discovery read' : 'not reached' } }
-  }
+  if (path === '/api/health') return health()
   const hit = match(req.method, path)
   if (!hit) return { status: 404, body: fail('not_found', 'no such operation') }
   const { route, params } = hit
@@ -210,6 +236,29 @@ function read(req: IncomingMessage): Promise<string | null> {
 
 /** Start listening where the host says (ports.ts `listen`): a unix socket the proxy alone may open, or a loopback
  *  port — the proxy is the one way in either way. index.ts `start` calls it. */
+/** How long a stop waits for requests in flight before it ends the process anyway. */
+export const STOP_GRACE_MS = 10_000
+
+/**
+ * On SIGTERM or SIGINT the server stops taking connections, lets every request in flight finish, then exits 0
+ * (a disposable process). Measured before: a request in flight at SIGTERM was cut with no answer. A request
+ * still running after STOP_GRACE_MS is cut, and the exit is 1 so the stop says so.
+ */
+export function stopsCleanly(server: Pick<Server, 'close' | 'closeIdleConnections'>, exit: (code: number) => void = c => process.exit(c)): void {
+  let stopping = false
+  const stop = (signal: string) => {
+    if (stopping) return
+    stopping = true
+    console.log(`[dakhila] ${signal}: finishing the requests in flight, then stopping`)
+    const late = setTimeout(() => { console.error(`[dakhila] requests still running after ${STOP_GRACE_MS} ms; stopping`); exit(1) }, STOP_GRACE_MS)
+    late.unref()
+    server.close(() => { clearTimeout(late); exit(0) })
+    server.closeIdleConnections()
+  }
+  process.once('SIGTERM', () => stop('SIGTERM'))
+  process.once('SIGINT', () => stop('SIGINT'))
+}
+
 export function listen(): void {
   const server = createServer((req, res) => {
     read(req).then(raw => {
@@ -223,6 +272,7 @@ export function listen(): void {
       send(res, 500, fail('internal', e instanceof Error ? e.message : String(e)))
     })
   })
+  stopsCleanly(server)
   const where = ports().listen
   if ('socket' in where) {
     const { socket } = where

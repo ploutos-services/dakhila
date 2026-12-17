@@ -30,7 +30,7 @@ import { schoolYearLabel } from './enrollment'
 import type { RejectionRecord, RunResult } from './three-universes'
 import type { MoveKind } from './classroom-kinds'
 import { leadTeacherEmail } from './google-school'
-import { teacherClassroomAddress } from './teacher-classroom-address'
+import { teacherClassroomAddress } from './teacher-classroom-rule'
 import { workspaceDomain } from './role-mailbox'
 
 // Re-exported for this file's importers; the kinds themselves live in their own import-nothing module.
