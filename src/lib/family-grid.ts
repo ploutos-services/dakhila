@@ -115,7 +115,7 @@ export function gridRosterLine(g: FamilyGrid): { text: string; html: string } {
   const host = g.rosterUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')
   return {
     text: `Sign in at ${g.rosterUrl} to add addresses and join your classrooms.`,
-    html: `Sign in at <a href="${g.rosterUrl}" style="color:${g.colour};">${esc(host)}</a> to add addresses and join your classrooms.`,
+    html: `Sign in at <a href="${esc(g.rosterUrl)}" style="color:${g.colour};">${esc(host)}</a> to add addresses and join your classrooms.`,
   }
 }
 
@@ -210,7 +210,8 @@ export function gridProblemLines(g: FamilyGrid): string[] {
 }
 
 function esc(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  // Quotes too: esc's output also goes inside title="…" and href="…".
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
 }
 
 // The name column reads left; every status box is centred.
@@ -244,17 +245,17 @@ const JOIN_BG = 'background:#fef3c7;'
 
 // A Meet link wears the camera glyph; its title says what it opens.
 function meetHtml(c: GridCell): string {
-  return c.meetUrl ? ` <a href="${c.meetUrl}" title="${esc(`Google Meet for ${c.className}`)}" style="text-decoration:none;">&#127909;</a>` : ''
+  return c.meetUrl ? ` <a href="${esc(c.meetUrl)}" title="${esc(`Google Meet for ${c.className}`)}" style="text-decoration:none;">&#127909;</a>` : ''
 }
 
 function cellHtml(c: GridCell, colour: string): string {
   const tip = esc(cellTip(c))
   const link = c.state === 'good'
     ? (c.classroomUrl
-        ? `<a href="${c.classroomUrl}" title="${tip}" style="color:#1f2937;text-decoration:none;">${esc(cellLabel(c))}</a>`
+        ? `<a href="${esc(c.classroomUrl)}" title="${tip}" style="color:#1f2937;text-decoration:none;">${esc(cellLabel(c))}</a>`
         : `<span title="${tip}" style="color:#1f2937;">${esc(cellLabel(c))}</span>`)
     : (c.joinUrl
-        ? `<a href="${c.joinUrl}" title="${tip}" style="color:${colour};">Join ${esc(cellLabel(c))}</a>`
+        ? `<a href="${esc(c.joinUrl)}" title="${tip}" style="color:${colour};">Join ${esc(cellLabel(c))}</a>`
         : `<span title="${tip}">Join ${esc(cellLabel(c))}</span>`)
   return link + meetHtml(c)
 }
