@@ -12,6 +12,7 @@ import { buildEvalEmailTarget, evaluationFamilyMayView, evaluationStatus } from 
 import { evaluationForm } from './lib/roster-evaluation'
 import { tenantRules } from './lib/rules-context'
 import { familyIdOfAddress, familyMembers, submittedEvaluationsOf } from './lib/family-evals'
+import { evaluationBoard } from './lib/viewer-summaries'
 const T = '/v1/tenants/{slug}/roster/evaluations'
 
 function yearOf(s: string): number | null {
@@ -53,6 +54,30 @@ export const EVALUATION_ROUTES: Route[] = [
       const year = yearOf(c.params.year)
       if (year === null) return badRequest('year must be a number')
       return ok(await evalStatusForYear(c.tenant.id, year))
+    },
+  },
+  {
+    method: 'GET', path: `${T}/year/{year}/board`, operationId: 'evaluation.board',
+    summary: "The evaluations board for the year as the principal reads it, in one answer. It holds the language classrooms with work outstanding (`pending`) and those done (`done`), with the year's class count, the outstanding students (pending and returned) and the done classes' enrolled students. It also holds the language updates, pending first and then approved, each by current class code, with how many are pending, how many of those are incomplete and how many are approved.",
+    permission: 'placement.read',
+    textParams: ['year'],
+    allowed: async c => may(c.caller, 'placement.read'),
+    response: S.obj({
+      classes: S.num,
+      pending: S.list(S.row('a classroom\'s evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus)')),
+      pendingStudents: S.num,
+      done: S.list(S.row('a classroom\'s evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus)')),
+      doneStudents: S.num,
+      languageUpdates: S.list(S.row('a language update (src/lib/roster-evaluations-board.ts LanguageUpdate)')),
+      languagePending: S.num,
+      languageIncomplete: S.num,
+      languageApproved: S.num,
+    }),
+    handle: async c => {
+      const year = yearOf(c.params.year)
+      if (year === null) return badRequest('year must be a number')
+      const [status, updates] = await Promise.all([evalStatusForYear(c.tenant.id, year), languageUpdatesForYear(c.tenant.id, year)])
+      return ok(evaluationBoard(status, updates))
     },
   },
   {

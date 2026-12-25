@@ -25,7 +25,7 @@ export type ProvisionResult = { address?: string; sentTo?: string; notMade?: str
  */
 export async function provisionTeacherAccount(tenantId: string, personId: string, year: number, actor: Actor): Promise<ProvisionResult> {
   const [person] = await db
-    .select({ id: persons.id, firstName: persons.firstName, lastName: persons.lastName, email: persons.email, classroomEmail: persons.classroomEmail })
+    .select({ id: persons.id, firstName: persons.firstName, lastName: persons.lastName, email: persons.email, phone: persons.phone, classroomEmail: persons.classroomEmail })
     .from(persons)
     .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
     .limit(1)
@@ -54,7 +54,7 @@ export async function provisionTeacherAccount(tenantId: string, personId: string
   for (const a of await assignedTeacherClassroomAddresses(tenantId)) taken.add(a)
 
   const address = chooseAddress((await tenantRules(tenantId)).codes.teacherAddresses, person.firstName, person.lastName ?? '', taken, domain)
-  const created = await createGoogleAccount(tenantId, address, person.firstName, person.lastName ?? '', actor)
+  const created = await createGoogleAccount(tenantId, address, person.firstName, person.lastName ?? '', actor, { email: person.email, phone: person.phone })
   // Stored only when made: an address no account answers to is not kept.
   if (!isNotMade(created)) await db.update(persons).set({ classroomEmail: created.address }).where(eq(persons.id, person.id))
 

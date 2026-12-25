@@ -197,7 +197,8 @@
                     "parents",
                     "money",
                     "differ",
-                    "differNames"
+                    "differNames",
+                    "sections"
                   ],
                   "properties": {
                     "year": {
@@ -414,6 +415,121 @@
                           }
                         }
                       }
+                    },
+                    "sections": {
+                      "type": "object",
+                      "required": [
+                        "enrolled",
+                        "inProgress",
+                        "notStarted",
+                        "notEnrolling",
+                        "cancelled"
+                      ],
+                      "properties": {
+                        "enrolled": {
+                          "type": "object",
+                          "required": [
+                            "familyIds",
+                            "families",
+                            "students",
+                            "paid"
+                          ],
+                          "properties": {
+                            "familyIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "families": {
+                              "type": "number"
+                            },
+                            "students": {
+                              "type": "number"
+                            },
+                            "paid": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "inProgress": {
+                          "type": "object",
+                          "required": [
+                            "familyIds",
+                            "families"
+                          ],
+                          "properties": {
+                            "familyIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "families": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "notStarted": {
+                          "type": "object",
+                          "required": [
+                            "familyIds",
+                            "families"
+                          ],
+                          "properties": {
+                            "familyIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "families": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "notEnrolling": {
+                          "type": "object",
+                          "required": [
+                            "familyIds",
+                            "families"
+                          ],
+                          "properties": {
+                            "familyIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "families": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "cancelled": {
+                          "type": "object",
+                          "required": [
+                            "familyIds",
+                            "families"
+                          ],
+                          "properties": {
+                            "familyIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "families": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -554,6 +670,7 @@
                     "may",
                     "family",
                     "parents",
+                    "label",
                     "children",
                     "enrollment",
                     "enrolledStudentIds",
@@ -639,6 +756,9 @@
                           }
                         }
                       }
+                    },
+                    "label": {
+                      "type": "string"
                     },
                     "children": {
                       "type": "array",
@@ -6836,7 +6956,9 @@
                           "title",
                           "date",
                           "payUntil",
-                          "rows"
+                          "rows",
+                          "paidCount",
+                          "paidTotal"
                         ],
                         "properties": {
                           "id": {
@@ -6860,6 +6982,12 @@
                               "type": "object",
                               "description": "src/lib/event-payments.ts EventPaymentData; timestamps as date-time strings"
                             }
+                          },
+                          "paidCount": {
+                            "type": "number"
+                          },
+                          "paidTotal": {
+                            "type": "number"
                           }
                         }
                       }
@@ -12560,10 +12688,182 @@
         }
       }
     },
+    "/v1/tenants/{slug}/roster/tracker/summary": {
+      "get": {
+        "operationId": "tracker.summary",
+        "summary": "The principal's Enrollment Summary for the enrollment year and the four before it. It gives each year's label, then the Total, Enrolled, Pending and Declined rows with a count per year. A row whose fee enrollment is enrolled counts as enrolled, and the groups are the school's status rules.",
+        "security": [
+          {
+            "rosterToken": []
+          }
+        ],
+        "x-permission": "roster.write",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the tenant's slug (tenants.slug); every call is authorised against it"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "years",
+                    "rows"
+                  ],
+                  "properties": {
+                    "years": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "year",
+                          "label"
+                        ],
+                        "properties": {
+                          "year": {
+                            "type": "number"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "label",
+                          "status",
+                          "counts"
+                        ],
+                        "properties": {
+                          "label": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "counts": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "no token, or one this API does not take",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the caller holds neither roster.write nor what x-also-allowed says",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such tenant or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "refused by the operation's own rule, in its words (`code` refused, or a named code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tenants/{slug}/roster/tracker/{year}": {
       "get": {
         "operationId": "tracker.year",
-        "summary": "One year's enrollment tracker: each family's tracker row with its parents and fee enrollment status, the families' live members (what the eligible-kids rule reads), and the students each enrolled family registered.",
+        "summary": "One year's enrollment tracker: each family's tracker row with its parents and fee enrollment status, the families' live members (what the eligible-kids rule reads), and the students each enrolled family registered. Each row also carries effectiveStatus (a paid fee enrollment is the school's enrolled code); the rows come narrowed to `status` when asked (a group, enrolled, pending or declined, or one code) and ordered by effective status, then legacy id; kids names each family's kids (a registered family's registered kids, else the kids eligible that year, oldest first); statusCounts counts every row of the year by effective status; total is every row, count the rows answered.",
         "security": [
           {
             "rosterToken": []
@@ -12587,6 +12887,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12599,14 +12907,18 @@
                   "required": [
                     "rows",
                     "members",
-                    "registered"
+                    "registered",
+                    "kids",
+                    "statusCounts",
+                    "total",
+                    "count"
                   ],
                   "properties": {
                     "rows": {
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "description": "a tracker row: familyId, legacyFamilyId, enrollmentStatus, feeEnrollmentStatus, registrationDate, the parents' first names, addresses and phones; timestamps as date-time strings"
+                        "description": "a tracker row: familyId, legacyFamilyId, enrollmentStatus, effectiveStatus, feeEnrollmentStatus, registrationDate, the parents' first names, addresses and phones; timestamps as date-time strings"
                       }
                     },
                     "members": {
@@ -12663,6 +12975,35 @@
                           }
                         }
                       }
+                    },
+                    "kids": {
+                      "type": "object",
+                      "required": [],
+                      "properties": {}
+                    },
+                    "statusCounts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "count"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "number"
+                          },
+                          "count": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "number"
                     }
                   }
                 }
@@ -14301,7 +14642,11 @@
                     "fieldHistory",
                     "postings",
                     "volunteering",
-                    "events"
+                    "events",
+                    "age",
+                    "grade",
+                    "enrolledByYear",
+                    "teachingByYear"
                   ],
                   "properties": {
                     "caller": {
@@ -14385,6 +14730,76 @@
                       "items": {
                         "type": "object",
                         "description": "an event the person was in the audience of; timestamps as date-time strings"
+                      }
+                    },
+                    "age": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "grade": {
+                      "type": "object",
+                      "required": [
+                        "label",
+                        "schoolYear"
+                      ],
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "schoolYear": {
+                          "type": "number"
+                        }
+                      },
+                      "nullable": true
+                    },
+                    "enrolledByYear": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "year",
+                          "language",
+                          "other"
+                        ],
+                        "properties": {
+                          "year": {
+                            "type": "number"
+                          },
+                          "language": {
+                            "type": "object",
+                            "description": "a class of `classes`; timestamps as date-time strings",
+                            "nullable": true
+                          },
+                          "other": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "description": "a class of `classes`; timestamps as date-time strings"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "teachingByYear": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "year",
+                          "classes"
+                        ],
+                        "properties": {
+                          "year": {
+                            "type": "number"
+                          },
+                          "classes": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "description": "a class of `teaching`; timestamps as date-time strings"
+                            }
+                          }
+                        }
                       }
                     }
                   }
@@ -18202,7 +18617,7 @@
                   "properties": {
                     "record": {
                       "type": "object",
-                      "description": "the family record (src/lib/roster-family-record.ts FamilyRecord); timestamps as date-time strings",
+                      "description": "the family record (src/lib/roster-family-record.ts FamilyRecord), with kids (each child oldest first: id, age, grade, eligible), grownOutCount, historyPersonIds (the history's people in order) and evalTotalByRoom (a teacher's classroom's enrolled total, keyed personId|classroomCourseId); each year's classes language first; timestamps as date-time strings",
                       "nullable": true
                     },
                     "familyKids": {
@@ -18922,7 +19337,7 @@
     "/v1/tenants/{slug}/roster/calendar/{year}": {
       "get": {
         "operationId": "calendar.year",
-        "summary": "A school year's days and events, each with its type's name and its class's short code.",
+        "summary": "A school year's days and events, each with its type's name and its class's short code; each month classes meet with its school days (`month` from 1), and the year's school days.",
         "security": [
           {
             "rosterToken": []
@@ -18957,7 +19372,9 @@
                 "schema": {
                   "type": "object",
                   "required": [
-                    "events"
+                    "events",
+                    "months",
+                    "schoolDays"
                   ],
                   "properties": {
                     "events": {
@@ -18966,6 +19383,31 @@
                         "type": "object",
                         "description": "a calendar event (src/lib/calendar-types.ts CalendarEvent); timestamps as date-time strings"
                       }
+                    },
+                    "months": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "year",
+                          "month",
+                          "schoolDays"
+                        ],
+                        "properties": {
+                          "year": {
+                            "type": "number"
+                          },
+                          "month": {
+                            "type": "number"
+                          },
+                          "schoolDays": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "schoolDays": {
+                      "type": "number"
                     }
                   }
                 }
@@ -23678,7 +24120,8 @@
                   "type": "object",
                   "required": [
                     "departments",
-                    "roster"
+                    "roster",
+                    "counts"
                   ],
                   "properties": {
                     "departments": {
@@ -23690,6 +24133,26 @@
                     "roster": {
                       "type": "object",
                       "description": "a department roster (src/lib/department-roster.ts DepartmentRoster); timestamps as date-time strings",
+                      "nullable": true
+                    },
+                    "counts": {
+                      "type": "object",
+                      "required": [
+                        "families",
+                        "volunteering",
+                        "notVolunteering"
+                      ],
+                      "properties": {
+                        "families": {
+                          "type": "number"
+                        },
+                        "volunteering": {
+                          "type": "number"
+                        },
+                        "notVolunteering": {
+                          "type": "number"
+                        }
+                      },
                       "nullable": true
                     }
                   }
@@ -23974,7 +24437,10 @@
                     "studentCount",
                     "courses",
                     "candidates",
-                    "deletable"
+                    "deletable",
+                    "classCount",
+                    "emptyCount",
+                    "departments"
                   ],
                   "properties": {
                     "years": {
@@ -24041,6 +24507,35 @@
                       "items": {
                         "type": "string",
                         "format": "uuid"
+                      }
+                    },
+                    "classCount": {
+                      "type": "number"
+                    },
+                    "emptyCount": {
+                      "type": "number"
+                    },
+                    "departments": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "department",
+                          "classes",
+                          "students"
+                        ],
+                        "properties": {
+                          "department": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "classes": {
+                            "type": "number"
+                          },
+                          "students": {
+                            "type": "number"
+                          }
+                        }
                       }
                     }
                   }
@@ -25723,7 +26218,9 @@
                     "departments",
                     "languageCourses",
                     "standby",
-                    "mismatches"
+                    "mismatches",
+                    "standbyByDepartment",
+                    "mismatchesByDepartment"
                   ],
                   "properties": {
                     "canPlace": {
@@ -25747,7 +26244,7 @@
                       "type": "array",
                       "items": {
                         "type": "object",
-                        "description": "a standby student (src/lib/roster-standby.ts standbyStudents); timestamps as date-time strings"
+                        "description": "a standby student (src/lib/roster-standby.ts standbyStudents), with `age` (today, in the school's zone) and `grade` (in `year`, as gradeLabel prints it), each null when the roster holds nothing to give it; timestamps as date-time strings"
                       }
                     },
                     "mismatches": {
@@ -25755,6 +26252,44 @@
                       "items": {
                         "type": "object",
                         "description": "a placement against the evaluation (src/lib/roster-standby.ts placementMismatches); timestamps as date-time strings"
+                      }
+                    },
+                    "standbyByDepartment": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "department",
+                          "students"
+                        ],
+                        "properties": {
+                          "department": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "students": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "mismatchesByDepartment": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "department",
+                          "students"
+                        ],
+                        "properties": {
+                          "department": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "students": {
+                            "type": "number"
+                          }
+                        }
                       }
                     }
                   }
@@ -26594,6 +27129,189 @@
                   "items": {
                     "type": "object",
                     "description": "a classroom's evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus); timestamps as date-time strings"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "no token, or one this API does not take",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such tenant or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "refused by the operation's own rule, in its words (`code` refused, or a named code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenants/{slug}/roster/evaluations/year/{year}/board": {
+      "get": {
+        "operationId": "evaluation.board",
+        "summary": "The evaluations board for the year as the principal reads it, in one answer. It holds the language classrooms with work outstanding (`pending`) and those done (`done`), with the year's class count, the outstanding students (pending and returned) and the done classes' enrolled students. It also holds the language updates, pending first and then approved, each by current class code, with how many are pending, how many of those are incomplete and how many are approved.",
+        "security": [
+          {
+            "rosterToken": []
+          }
+        ],
+        "x-permission": "placement.read",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the tenant's slug (tenants.slug); every call is authorised against it"
+          },
+          {
+            "name": "year",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "the answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "classes",
+                    "pending",
+                    "pendingStudents",
+                    "done",
+                    "doneStudents",
+                    "languageUpdates",
+                    "languagePending",
+                    "languageIncomplete",
+                    "languageApproved"
+                  ],
+                  "properties": {
+                    "classes": {
+                      "type": "number"
+                    },
+                    "pending": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "a classroom's evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus); timestamps as date-time strings"
+                      }
+                    },
+                    "pendingStudents": {
+                      "type": "number"
+                    },
+                    "done": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "a classroom's evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus); timestamps as date-time strings"
+                      }
+                    },
+                    "doneStudents": {
+                      "type": "number"
+                    },
+                    "languageUpdates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "description": "a language update (src/lib/roster-evaluations-board.ts LanguageUpdate); timestamps as date-time strings"
+                      }
+                    },
+                    "languagePending": {
+                      "type": "number"
+                    },
+                    "languageIncomplete": {
+                      "type": "number"
+                    },
+                    "languageApproved": {
+                      "type": "number"
+                    }
                   }
                 }
               }
@@ -28039,7 +28757,9 @@
                     "event",
                     "payments",
                     "families",
-                    "classes"
+                    "classes",
+                    "paidCount",
+                    "paidTotal"
                   ],
                   "properties": {
                     "event": {
@@ -28067,6 +28787,14 @@
                         "type": "object",
                         "description": "a class of the session (src/lib/events.ts ClassChoice); timestamps as date-time strings"
                       },
+                      "nullable": true
+                    },
+                    "paidCount": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "paidTotal": {
+                      "type": "number",
                       "nullable": true
                     }
                   }

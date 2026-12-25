@@ -586,8 +586,16 @@ export function computeRun(input: RunInput): RunResult {
   // classroomId. The email method removes rows ONLY by checks (3), (4), (5).
   const projecting = taught.filter(c => !fallen.has(c.id) && cidOf(c) !== MISSING_ID)
 
+  // ON THE SCHOOL BOARD A TEACHER IS ON IT TOO, so there the role tells nothing apart: each book, by itself, writes
+  // every role as Student: a book is prepared without reading the other. A class's roles stay as they are.
+  const boardCourseId = input.board && !isMissing(input.board.googleCourseId)
+    ? input.board.googleCourseId!.trim()
+    : null
+  const keyRole = (courseId: string, role: 'Teacher' | 'Student') => (courseId === boardCourseId ? 'Student' : role)
+
   const projection = new Map<string, ProjectionRow>()
-  const addRow = (courseId: string, email: string, role: 'Teacher' | 'Student', fact: SourceFact) => {
+  const addRow = (courseId: string, email: string, stated: 'Teacher' | 'Student', fact: SourceFact) => {
+    const role = keyRole(courseId, stated)
     const key = `${courseId}${KEY_SEP}${email}${KEY_SEP}${role}`
     const row = projection.get(key)
     if (row) row.facts.push(fact)
@@ -677,9 +685,6 @@ export function computeRun(input: RunInput): RunResult {
   // The school board: everyone role Student, only people with an email, own
   // persons.email only (no guardian fallback here), silent absence when blank.
   // A blank/absent designated value = no board rows, no error.
-  const boardCourseId = input.board && !isMissing(input.board.googleCourseId)
-    ? input.board.googleCourseId!.trim()
-    : null
   if (boardCourseId !== null) {
     for (const fam of enrolledFamilies) {
       for (const pid of [fam.motherId, fam.fatherId]) {
@@ -702,26 +707,15 @@ export function computeRun(input: RunInput): RunResult {
   }
 
   // ---- The gap: the superset of the two key sets under the one normalization.
-  const snapByKey = new Map<string, SnapshotRow>()   // singular by the key-uniqueness bar
+  // Singular by the key-uniqueness bar; on the school board a Teacher and a Student row at one address are one fact,
+  // and the Student row is the one kept.
+  const snapByKey = new Map<string, SnapshotRow>()
   for (const m of input.snapshot) {
-    snapByKey.set(`${m.courseId!.trim()}${KEY_SEP}${normEmail(m.email!)}${KEY_SEP}${m.role!.trim()}`, m)
-  }
-
-  // ON THE SCHOOL BOARD, A TEACHER IS ON IT TOO: for the school board, both roles are looked at.
-  // A teacher's personal address may be a Teacher on the board, and the projection expects every board address
-  // as a Student, so the three-column key would never meet and the teacher would read as not joined. For the board ONLY, a Teacher row
-  // stands in for the Student row the projection wants at the same address — the address is on the board either
-  // way. It stands in only when no Student row exists there, so a genuine Student row is never displaced, and a
-  // class's roles still compare exactly.
-  if (boardCourseId !== null) {
-    for (const m of input.snapshot) {
-      if (m.courseId!.trim() !== boardCourseId || m.role!.trim() !== 'Teacher') continue
-      const email = normEmail(m.email!)
-      const studentKey = `${boardCourseId}${KEY_SEP}${email}${KEY_SEP}Student`
-      if (!projection.has(studentKey) || snapByKey.has(studentKey)) continue
-      snapByKey.delete(`${boardCourseId}${KEY_SEP}${email}${KEY_SEP}Teacher`)
-      snapByKey.set(studentKey, m)
-    }
+    const courseId = m.courseId!.trim()
+    const held = m.role!.trim() as 'Teacher' | 'Student'
+    const key = `${courseId}${KEY_SEP}${normEmail(m.email!)}${KEY_SEP}${keyRole(courseId, held)}`
+    if (held === 'Teacher' && snapByKey.has(key)) continue
+    snapByKey.set(key, m)
   }
 
   // Family derivation — the closed list. A gap row's family comes FROM THE
@@ -749,6 +743,10 @@ export function computeRun(input: RunInput): RunResult {
     return fid !== null && familyById.has(fid) ? fid : null
   }
 
+  // The role a row's address is looked up by: what the roster's record states, or Google's where the roster has none.
+  const statedRole = (proj: ProjectionRow | null, snap: SnapshotRow | null) =>
+    proj ? (proj.facts.some(f => f.kind === 'class' && f.role === 'Teacher') ? 'Teacher' : 'Student') : snap!.role!.trim()
+
   const gap: GapRow[] = []
   for (const key of new Set([...projection.keys(), ...snapByKey.keys()])) {
     const [courseId, email, role] = key.split(KEY_SEP)
@@ -761,7 +759,7 @@ export function computeRun(input: RunInput): RunResult {
       projection: proj,
       snapshot: snap,
       match: proj !== null && snap !== null,
-      familyId: deriveFamily(email, role),
+      familyId: deriveFamily(email, statedRole(proj, snap)),
     })
   }
   gap.sort((a, b) =>

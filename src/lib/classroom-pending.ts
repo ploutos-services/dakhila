@@ -38,7 +38,7 @@ export function participantsByClassroom(run: AcceptedRun): Map<string, Participa
   for (const g of run.gap) {
     if (!g.projection) continue
     for (const f of g.projection.facts) {
-      add(g.courseId, { personId: f.personId, role: g.projection.role, email: g.email, state: g.match ? 'joined' : 'not-joined' })
+      add(g.courseId, { personId: f.personId, role: f.kind === 'class' ? f.role : g.projection.role, email: g.email, state: g.match ? 'joined' : 'not-joined' })
     }
   }
 
@@ -93,7 +93,7 @@ export function extrasOf(run: AcceptedRun, courseId: string): Extra[] {
   if (unspokenRooms(run).has(courseId.trim())) return []
   return run.gap
     .filter(g => g.courseId === courseId.trim() && g.snapshot && !g.projection)
-    .map(g => ({ email: g.email, role: asRole(g.role) }))
+    .map(g => ({ email: g.email, role: asRole(g.snapshot!.role!.trim()) }))   // the role Google holds: the row's own is Student on the school board
 }
 
 /** Whether the run has anything to say about this room at all — so a screen can say "the check could

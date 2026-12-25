@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
-  chooseAddress, createGoogleAccount, takenAddresses,
+  chooseAddress, createGoogleAccount, takenAddresses, recoveryFields,
 } from './teacher-account'
 import { usePorts } from '../ports'
 import { fakePorts, FAKE_RULES } from '../ports-fake'
@@ -40,5 +40,20 @@ describe('chooseAddress', () => {
     const taken = new Set(['example.ann@school.test', 'ann-example@school.test'])
     expect(chooseAddress(rule, 'Ann', 'Example', taken, 'school.test')).toBe('ann-example2@school.test')
     expect(chooseAddress(['{first}.{last}', '{first}'], 'Ann', '', new Set(), 'school.test')).toBe('ann@school.test')
+  })
+})
+
+describe('a new account carries the roster contact', () => {
+  beforeEach(() => { usePorts(fakePorts()) })
+  it("sets the roster address as recovery email and the roster phone as recovery phone and mobile, in E.164", async () => {
+    const { countryCode, nationalDigits } = FAKE_RULES.locale.phone
+    const national = '5'.repeat(nationalDigits)
+    expect(await recoveryFields('t1', { email: ' p@home.test ', phone: national })).toEqual({
+      recoveryEmail: 'p@home.test', recoveryPhone: `+${countryCode}${national}`, phones: [{ value: `+${countryCode}${national}`, type: 'mobile' }],
+    })
+  })
+  it('leaves out what the roster lacks', async () => {
+    expect(await recoveryFields('t1', { email: '', phone: '12' })).toEqual({})
+    expect(await recoveryFields('t1', {})).toEqual({})
   })
 })

@@ -10,6 +10,7 @@ import {
 import { payableEvents, paymentsForEvent, tenantToday } from './lib/event-payments'
 import { familyNames } from './lib/enrollment-reads'
 import { recordZelleEventPayment } from './lib/bursar'
+import { paidCountAndTotal } from './lib/viewer-summaries'
 
 const T = '/v1/tenants/{slug}'
 const door = (a: DoorAnswer): Answer => ({ status: a.status, body: a.body })
@@ -83,11 +84,15 @@ export const PAYPAL_ROUTES: Route[] = [
     permission: 'event.write',
     allowed: async c => may(c.caller, 'event.write'),
     response: S.obj({
-      events: S.list(S.obj({ id: S.uuid, title: S.str, date: S.date, payUntil: S.date, rows: S.list(S.row('src/lib/event-payments.ts EventPaymentData')) })),
+      // paidCount and paidTotal: how many payments the event has and their sum, for the dashboard card.
+      events: S.list(S.obj({ id: S.uuid, title: S.str, date: S.date, payUntil: S.date, rows: S.list(S.row('src/lib/event-payments.ts EventPaymentData')), paidCount: S.num, paidTotal: S.num })),
       familyNames: S.list(S.obj({ id: S.uuid, legacyFamilyId: S.nullable(S.num), mother: S.nullable(S.str), father: S.nullable(S.str) })),
     }),
     handle: async c => {
-      const events = await Promise.all((await payableEvents(c.tenant.id)).map(async e => ({ ...e, rows: await paymentsForEvent(c.tenant.id, e.id) })))
+      const events = await Promise.all((await payableEvents(c.tenant.id)).map(async e => {
+        const rows = await paymentsForEvent(c.tenant.id, e.id)
+        return { ...e, rows, ...paidCountAndTotal(rows) }
+      }))
       return ok({ events, familyNames: await familyNames(c.tenant.id, events.flatMap(e => e.rows.map(r => r.familyId))) })
     },
   },

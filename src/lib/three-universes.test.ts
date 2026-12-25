@@ -375,6 +375,45 @@ describe('the school board and family derivation', () => {
     expect(r.gap[0]).toMatchObject({ courseId: 'bb-1', email: 'mom@example.test', role: 'Student', match: true, familyId: F1 })
   })
 
+  it('on the school board a Teacher and a Student row at one address are one row', () => {
+    const r = computeRun(input({
+      enrollments: [{ id: 'en1', familyId: F1, status: 'enrolled' }],
+      tenantFamilies: [{ id: F1, motherId: 'mom', fatherId: null }],
+      tenantPersons: [person('mom', { email: 'mom@example.test', familyId: F1 })],
+      board: { id: 'bd1', name: 'Example Board', googleCourseId: 'bb-1' },
+      snapshot: [snap('m1', 'bb-1', 'mom@example.test', 'Student'), snap('m2', 'bb-1', 'mom@example.test', 'Teacher')],
+    }))
+    accepted(r)
+    expect(r.gap).toHaveLength(1)
+    expect(r.gap[0].match).toBe(true)
+    expect(r.gap[0].snapshot!.role).toBe('Student')
+  })
+
+  it('a class that shares the school board\'s course keeps its teacher matched, with the teacher\'s own family', () => {
+    const r = computeRun(input({
+      classes: [cls('a', { classroomCourseId: 'bb-1' })],
+      teacherAssignments: [{ id: 'ta1', classId: 'a', personId: 't1' }],
+      tenantFamilies: [{ id: F1, motherId: null, fatherId: null }],
+      tenantPersons: [person('t1', { classroomEmail: 't@school.test' })],
+      board: { id: 'bd1', name: 'Example Board', googleCourseId: 'bb-1' },
+      snapshot: [snap('m1', 'bb-1', 't@school.test', 'Teacher')],
+    }))
+    accepted(r)
+    expect(r.gap).toHaveLength(1)
+    expect(r.gap[0]).toMatchObject({ match: true, familyId: F1 })
+  })
+
+  it('a board Teacher the roster does not know is a break that keeps the role Google holds', () => {
+    const r = computeRun(input({
+      snapshot: [snap('m1', 'bb-1', 'stranger@example.test', 'Teacher')],
+      board: { id: 'bd1', name: 'Example Board', googleCourseId: 'bb-1' },
+    }))
+    accepted(r)
+    expect(r.gap).toHaveLength(1)
+    expect(r.gap[0]).toMatchObject({ role: 'Student', match: false, projection: null })
+    expect(r.gap[0].snapshot!.role).toBe('Teacher')
+  })
+
   it('in a class the roles still compare exactly — a Teacher row does not stand in for a Student', () => {
     const r = computeRun(input({
       snapshot: [snap('m1', 'gc-9', 'mom@example.test', 'Teacher')],

@@ -17,6 +17,8 @@ import { notMade, type NotMade } from './not-made'
 import { DIRECTORY_USER_SCOPES } from './google-scopes'
 import { ports } from '../ports'
 import { schoolWord } from './school-words'
+import { e164 } from './phone-e164'
+import { phoneRules } from './rules-context'
 
 
 // Off production this module makes NO Google call at all: account creation returns NotMade —
@@ -83,6 +85,18 @@ export async function takenAddresses(tenantId: string): Promise<Set<string>> {
   return out
 }
 
+/** The roster's own contact for a new account: the person's roster address as the recovery email and
+ *  their roster phone as the recovery phone and a mobile, so a teacher who loses the password can recover it. A value
+ *  the roster lacks is left out; a phone the school's rules cannot write as E.164 is left out. */
+export async function recoveryFields(tenantId: string, contact: { email?: string | null; phone?: string | null }) {
+  const email = contact.email?.trim()
+  const phone = contact.phone ? e164(contact.phone, await phoneRules(tenantId)) : null
+  return {
+    ...(email ? { recoveryEmail: email } : {}),
+    ...(phone ? { recoveryPhone: phone, phones: [{ value: phone, type: 'mobile' }] } : {}),
+  }
+}
+
 /** A random 16-char password. Dead on first use — changePasswordAtNextLogin is set. */
 export function tempPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'
@@ -98,6 +112,7 @@ export function tempPassword(): string {
 // never the password.
 export async function createGoogleAccount(
   tenantId: string, address: string, firstName: string, lastName: string, actor: Actor,
+  contact: { email?: string | null; phone?: string | null } = {},
 ): Promise<{ address: string; password: string } | NotMade> {
   const real = isProduction()
   return outwardAct<{ address: string; password: string } | NotMade>(
@@ -113,6 +128,7 @@ export async function createGoogleAccount(
           name: { givenName: firstName || 'Teacher', familyName: lastName || await schoolWord(tenantId, 'name') },
           password,
           changePasswordAtNextLogin: true,
+          ...await recoveryFields(tenantId, contact),
         },
       })
       return { value: { address, password }, vendorRef: r.data.id ?? null }

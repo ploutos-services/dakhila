@@ -19,7 +19,7 @@ export const DASHBOARD_ROUTES: Route[] = [
     query: { family: S.str, me: S.str },
     allowed: async c => !c.query.family || may(c.caller, 'roster.read') || (await ownFamilyOf(c.store, c.caller)) === c.query.family,
     response: S.obj({
-      record: S.nullable(S.row('the family record (src/lib/roster-family-record.ts FamilyRecord)')),
+      record: S.nullable(S.row('the family record (src/lib/roster-family-record.ts FamilyRecord), with kids (each child oldest first: id, age, grade, eligible), grownOutCount, historyPersonIds (the history\'s people in order) and evalTotalByRoom (a teacher\'s classroom\'s enrolled total, keyed personId|classroomCourseId); each year\'s classes language first')),
       familyKids: S.list(S.row('a child: id, firstName, role, firstGradeYear')), memberIds: S.list(S.str),
       parents: S.nullable(S.list(S.row('a parent: id, firstName, lastName, phone, texting state'))),
       me: S.nullable(S.row("the caller's own firstName, lastName, email, classroomEmail")),

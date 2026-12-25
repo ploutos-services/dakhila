@@ -6,6 +6,11 @@ import { badRequest, notFound, ok, S } from './op'
 import { familyRecipients, schoolYearRecipientsForPerson } from './lib/family-recipients'
 import { familiesForList, familyIdsWithStatus, familyForEdit, tenantPersonsBrief } from './lib/roster-families-list'
 import { enrolledStudentsOfFamilies, membersOfFamilies, trackerFamiliesForYear, trackerStatusesForYears } from './lib/enrollment-tracker'
+import { enrollmentSummary } from './lib/viewer-summaries'
+import { trackerView } from './lib/roster-view-fields'
+import { enrollmentStatusGroups } from './lib/roster-enrollment-status'
+import { enrollmentYearOf } from './lib/year-context'
+import { tenantRules } from './lib/rules-context'
 
 const T = '/v1/tenants/{slug}/roster'
 const OWN = "a caller without roster.read: their own family only (their live person's family, matched by the address they signed in with)"
@@ -82,27 +87,55 @@ export const FAMILY_READ_ROUTES: Route[] = [
       return loaded ? ok(loaded) : notFound('no such family in this tenant')
     },
   },
+  // Before tracker.year: the first route whose path matches answers, and {year} would take "summary".
   {
-    method: 'GET', path: `${T}/tracker/{year}`, operationId: 'tracker.year',
-    summary: "One year's enrollment tracker: each family's tracker row with its parents and fee enrollment status, the families' live members (what the eligible-kids rule reads), and the students each enrolled family registered.",
+    method: 'GET', path: `${T}/tracker/summary`, operationId: 'tracker.summary',
+    summary: "The principal's Enrollment Summary for the enrollment year and the four before it. It gives each year's label, then the Total, Enrolled, Pending and Declined rows with a count per year. A row whose fee enrollment is enrolled counts as enrolled, and the groups are the school's status rules.",
     permission: 'roster.write',
-    textParams: ['year'],
     allowed: async c => may(c.caller, 'roster.write'),
     response: S.obj({
-      rows: S.list(S.row('a tracker row: familyId, legacyFamilyId, enrollmentStatus, feeEnrollmentStatus, registrationDate, the parents\' first names, addresses and phones')),
+      years: S.list(S.obj({ year: S.num, label: S.str })),
+      rows: S.list(S.obj({ label: S.str, status: S.str, counts: S.list(S.num) })),
+    }),
+    handle: async c => {
+      const from = await enrollmentYearOf(c.tenant.id)
+      const years = YEARS(5).map((_, i) => from - i)
+      const groups = enrollmentStatusGroups((await tenantRules(c.tenant.id)).codes)
+      return ok(enrollmentSummary(await trackerStatusesForYears(c.tenant.id, years), years, groups))
+    },
+  },
+  {
+    method: 'GET', path: `${T}/tracker/{year}`, operationId: 'tracker.year',
+    summary: "One year's enrollment tracker: each family's tracker row with its parents and fee enrollment status, the families' live members (what the eligible-kids rule reads), and the students each enrolled family registered. Each row also carries effectiveStatus (a paid fee enrollment is the school's enrolled code); the rows come narrowed to `status` when asked (a group, enrolled, pending or declined, or one code) and ordered by effective status, then legacy id; kids names each family's kids (a registered family's registered kids, else the kids eligible that year, oldest first); statusCounts counts every row of the year by effective status; total is every row, count the rows answered.",
+    permission: 'roster.write',
+    textParams: ['year'],
+    query: { status: S.str },
+    allowed: async c => may(c.caller, 'roster.write'),
+    response: S.obj({
+      rows: S.list(S.row('a tracker row: familyId, legacyFamilyId, enrollmentStatus, effectiveStatus, feeEnrollmentStatus, registrationDate, the parents\' first names, addresses and phones')),
       members: S.list(S.obj({ familyId: S.nullable(S.uuid), firstName: S.str, role: S.nullable(S.str), firstGradeYear: S.nullable(S.num) })),
       registered: S.list(S.obj({ familyId: S.nullable(S.uuid), firstName: S.str, firstGradeYear: S.nullable(S.num) })),
+      kids: S.obj({}),
+      statusCounts: S.list(S.obj({ status: S.num, count: S.num })),
+      total: S.num,
+      count: S.num,
     }),
     handle: async c => {
       const year = parseInt(c.params.year)
       if (!Number.isFinite(year)) return badRequest('year must be a number')
-      const rows = await trackerFamiliesForYear(c.tenant.id, year)
-      const familyIds = [...new Set(rows.map(r => r.familyId))]
-      return ok({
-        rows,
-        members: await membersOfFamilies(familyIds),
-        registered: await enrolledStudentsOfFamilies(c.tenant.id, year, familyIds),
-      })
+      const { codes, courses } = await tenantRules(c.tenant.id)
+      const groups = enrollmentStatusGroups(codes)
+      const s = c.query.status ?? null
+      const statuses: readonly number[] | null = !s ? null
+        : s === 'enrolled' || s === 'pending' || s === 'declined' ? groups[s]
+        : /^\d+$/.test(s) ? [parseInt(s)] : null
+      if (s && !statuses) return badRequest('status must be enrolled, pending, declined or a status code')
+      const all = await trackerFamiliesForYear(c.tenant.id, year)
+      const familyIds = [...new Set(all.map(r => r.familyId))]
+      const members = await membersOfFamilies(familyIds)
+      const registered = await enrolledStudentsOfFamilies(c.tenant.id, year, familyIds)
+      const view = trackerView(all, members, registered, year, courses.grades, codes.enrollmentStatus.enrolled[0], statuses)
+      return ok({ ...view, members, registered })
     },
   },
   {

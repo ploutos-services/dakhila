@@ -12,6 +12,7 @@ import {
 import { personNames } from './lib/person-names'
 import { owedAndPaid, owedAndPaidOf } from './lib/tuition-owed-store'
 import { tuitionDifferences } from './lib/tuition-differences'
+import { enrollmentSections } from './lib/viewer-summaries'
 import {
   cancelEnrollment, getEnrollment, getEnrolledStudentIds, getEnrollmentStudents, setEnrollmentStatus,
 } from './lib/family-enrollment'
@@ -48,6 +49,15 @@ export const ENROLLMENT_ROUTES: Route[] = [
       money: S.list(S.obj({ enrollmentId: S.uuid, owed: S.num, paid: S.num, counted: S.num, firstPaid: S.nullable(S.dateTime) })),
       differ: S.list(S.obj({ familyId: S.uuid, status: S.str, firstPaid: S.nullable(S.dateTime), studentCount: S.num, fee: S.num, paid: S.num })),
       differNames: S.list(S.obj({ id: S.uuid, legacyFamilyId: S.nullable(S.num), mother: S.nullable(S.str), father: S.nullable(S.str) })),
+      // The page's five sections, each its families in the order drawn (surname; the enrolled, newest registration
+      // first) with its counts, and the enrolled students and money received.
+      sections: S.obj({
+        enrolled: S.obj({ familyIds: S.list(S.uuid), families: S.num, students: S.num, paid: S.num }),
+        inProgress: S.obj({ familyIds: S.list(S.uuid), families: S.num }),
+        notStarted: S.obj({ familyIds: S.list(S.uuid), families: S.num }),
+        notEnrolling: S.obj({ familyIds: S.list(S.uuid), families: S.num }),
+        cancelled: S.obj({ familyIds: S.list(S.uuid), families: S.num }),
+      }),
     }),
     handle: async c => {
       const year = await enrollmentYearOf(c.tenant.id)
@@ -64,6 +74,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
         money: [...money].map(([enrollmentId, m]) => ({ enrollmentId, ...m })),
         differ,
         differNames: await familyNames(c.tenant.id, differ.map(d => d.familyId)),
+        sections: enrollmentSections(families, parents, enrollments, money,
+          new Map(trackerRows.map(r => [r.familyId, r.registrationDate ?? null]))),
       })
     },
   },
@@ -77,6 +89,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
       may: S.obj({ read: S.bool, write: S.bool }),
       family: S.obj({ id: S.uuid, legacyFamilyId: S.nullable(S.num), motherId: S.nullable(S.uuid), fatherId: S.nullable(S.uuid) }),
       parents: S.list(S.obj({ id: S.uuid, firstName: S.str, lastName: S.nullable(S.str), role: S.nullable(S.str) })),
+      // What the family is called on its page: the parents' full names, mother first, else "Family <legacy id>".
+      label: S.str,
       children: S.list(S.obj({ id: S.uuid, firstName: S.str, lastName: S.nullable(S.str), firstGradeYear: S.nullable(S.num) })),
       enrollment: S.nullable(S.row('the family_enrollments row')),
       enrolledStudentIds: S.list(S.uuid),
@@ -91,11 +105,13 @@ export const ENROLLMENT_ROUTES: Route[] = [
       if (!family) return notFound('no such family in this tenant')
       const year = await enrollmentYearOf(c.tenant.id)
       const enrollment = await getEnrollment(c.tenant.id, c.params.id, year)
+      const parents = await parentsInOrder([family.motherId, family.fatherId].filter(Boolean) as string[])
       return ok({
         year,
         may: { read: may(c.caller!, 'enrollment.read'), write: may(c.caller!, 'enrollment.write') },
         family: { id: family.id, legacyFamilyId: family.legacyFamilyId, motherId: family.motherId, fatherId: family.fatherId },
-        parents: await parentsInOrder([family.motherId, family.fatherId].filter(Boolean) as string[]),
+        parents,
+        label: parents.map(p => p.firstName + (p.lastName ? ' ' + p.lastName : '')).join(' / ') || `Family ${family.legacyFamilyId}`,
         children: await familyChildrenByName(c.tenant.id, c.params.id),
         enrollment: enrollment ?? null,
         enrolledStudentIds: enrollment ? await getEnrolledStudentIds(enrollment.id) : [],

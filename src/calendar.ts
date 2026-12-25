@@ -9,6 +9,8 @@ import { ports } from './ports'
 import { academicYearOf } from './lib/year-context'
 import { getAvailableSchoolYears, getCalendarEvents, getClassOptions, getEventTypes } from './lib/calendar'
 import { getEventsFeed } from './lib/upcoming-events'
+import { buildCalendarGrid } from './lib/calendar-types'
+import { schoolDaysOf } from './lib/read-sums'
 import {
   toggleSchoolDay, addCalendarEvent, deleteCalendarActivity, setEventDescription, addEventTypeNamed, renameEventTypeTo,
   deleteUnusedEventType, syncCalendarEvents,
@@ -73,15 +75,20 @@ export const CALENDAR_ROUTES: Route[] = [
   },
   {
     method: 'GET', path: `${T}/{year}`, operationId: 'calendar.year',
-    summary: "A school year's days and events, each with its type's name and its class's short code.",
+    summary: "A school year's days and events, each with its type's name and its class's short code; each month classes meet with its school days (`month` from 1), and the year's school days.",
     permission: null, alsoAllowed: ANYONE,
     textParams: ['year'],
     allowed: async () => true,
-    response: S.obj({ events: S.list(S.row('a calendar event (src/lib/calendar-types.ts CalendarEvent)')) }),
+    response: S.obj({
+      events: S.list(S.row('a calendar event (src/lib/calendar-types.ts CalendarEvent)')),
+      months: S.list(S.obj({ year: S.num, month: S.num, schoolDays: S.num })),
+      schoolDays: S.num,
+    }),
     handle: async c => {
       const year = intOf(c.params.year)
       if (year === null) return badRequest('year must be a number')
-      return ok({ events: await getCalendarEvents(c.tenant.id, year) })
+      const [events, rules] = await Promise.all([getCalendarEvents(c.tenant.id, year), ports().tenants.rules(c.tenant.id)])
+      return ok({ events, ...schoolDaysOf(buildCalendarGrid(rules.calendar, events, year, rules.locale.language)) })
     },
   },
   {

@@ -10,6 +10,7 @@ import { createEvent, deleteEvent, setCame, setEventClasses, updateEvent } from 
 import { mailFamilies, rehearsal, rehearsalFacts, withdrawView } from './lib/rehearsal'
 import { markRehearsalSent, remindByText, setRehearsalGoogleEvent, setWithdrawKeys, withdrawByKey } from './lib/rehearsal-writes'
 import { requireTenant } from './lib/roster-public-url'
+import { paidCountAndTotal } from './lib/viewer-summaries'
 
 const T = '/v1/tenants/{slug}/roster/events'
 const FIELDS = S.obj({ title: S.str, date: S.date, startTime: S.nullable(S.str), endTime: S.nullable(S.str), place: S.nullable(S.str), notes: S.nullable(S.str), payUntil: S.nullable(S.date) })
@@ -46,14 +47,18 @@ export const EVENT_ROUTES: Route[] = [
       payments: S.nullable(S.list(S.row('a paid payment (src/lib/event-payments.ts EventPaymentData)'))),
       families: S.list(S.row("a paying family's names (src/lib/family-label.ts FamilyName)")),
       classes: S.nullable(S.list(S.row('a class of the session (src/lib/events.ts ClassChoice)'))),
+      // How many paid payments there are and their sum, null with the payments.
+      paidCount: S.nullable(S.num),
+      paidTotal: S.nullable(S.num),
     }),
     handle: async c => {
       const event = await getEvent(c.tenant.id, c.params.id)
       if (!event) return notFound('no such event')
       const canWrite = may((c as PersonCall).caller, 'event.write')
       const payments = canWrite ? await paymentsForEvent(c.tenant.id, event.id) : null
+      const money = payments ? paidCountAndTotal(payments) : { paidCount: null, paidTotal: null }
       return ok({
-        event, payments,
+        event, payments, ...money,
         families: payments ? await familyNames(c.tenant.id, payments.map(r => r.familyId)) : [],
         classes: canWrite ? await sessionClasses(c.tenant.id) : null,
       })

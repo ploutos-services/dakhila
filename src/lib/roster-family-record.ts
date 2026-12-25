@@ -15,7 +15,8 @@ import { courseOf } from './classroom-mirror'
 import { usersByIds } from './record-history'
 import { eq, and, isNull, isNotNull, desc, inArray, sql } from 'drizzle-orm'
 import { schoolYearLabel } from './enrollment'
-import { currentAcademicYear, enrollmentYear } from './years'
+import { currentAcademicYear, enrollmentYear, localDateStr } from './years'
+import { kidsView, languageFirst, historyOrder, evalTotalByRoom, type KidView } from './roster-view-fields'
 import { enrollmentYearOf, yearRules } from './year-context'
 import { ports } from '../ports'
 import { owedAndPaidOf } from './tuition-owed-store'
@@ -81,6 +82,14 @@ export type FamilyRecord = {
   evalStatus: Record<string, { submitted: number; total: number }>
   enrollmentData: EnrollmentData | null
   activityItems: ActivityItem[]
+  /** The children, oldest first, each with age, grade and whether they can enroll in the enrollment year. */
+  kids: KidView[]
+  /** How many of the children have grown out of the roster. */
+  grownOutCount: number
+  /** The people of personYearHistory in the order the history shows them: father, mother, then by first grade year. */
+  historyPersonIds: string[]
+  /** Each teacher's classroom's enrolled total, keyed `personId|classroomCourseId` (or `personId|class:<classId>`). */
+  evalTotalByRoom: Record<string, number>
 }
 
 /**
@@ -104,7 +113,9 @@ export async function getFamilyRecord(
 ): Promise<FamilyRecord | null> {
   const family = await getFamily(tenantId, familyId)
   if (!family) return null
-  const moneyOf = moneyRules(await tenantRules(tenantId))
+  const rules = await tenantRules(tenantId)
+  const moneyOf = moneyRules(rules)
+  const languages = rules.courses.languages
   const zone = await tenantTimezone(tenantId)
   if (!zone) throw new Error(`no live tenant ${tenantId}, so no time zone to date its record in`)
 
@@ -179,7 +190,10 @@ export async function getFamilyRecord(
       map.set(k, entry)
     }
 
-    personYearHistory.push(...Array.from(map.values()).sort((a, b) => b.year - a.year || byCode(a.personId, b.personId)))
+    // Each year's classes language first, so a page orders nothing.
+    personYearHistory.push(...Array.from(map.values())
+      .map(e => ({ ...e, studentClasses: languageFirst(languages, e.studentClasses), teacherClasses: languageFirst(languages, e.teacherClasses) }))
+      .sort((a, b) => b.year - a.year || byCode(a.personId, b.personId)))
   }
 
   const y = await yearRules(tenantId)
@@ -330,7 +344,7 @@ export async function getFamilyRecord(
           studentId: es.studentId,
           name,
           droppedOutAt: es.droppedOutAt,
-          classes: classAssignments
+          classes: languageFirst(languages, classAssignments
             .filter(c => c.studentId === es.studentId)
             .map(c => ({
               rosterEnrollmentId: c.rosterEnrollmentId,
@@ -339,7 +353,7 @@ export async function getFamilyRecord(
               section: c.section ?? null,
               fullName: c.fullName ?? '',
               department: c.department ?? '',
-            })),
+            }))),
         }
       }),
       availableClasses: availableClasses.map(c => ({
@@ -420,6 +434,7 @@ export async function getFamilyRecord(
     activityItems.sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
   }
 
+  const { kids, grownOutCount } = kidsView(members, localDateStr(y, at), academicYear, currentYear, rules.courses.grades)
   return {
     family,
     members: allMembers,
@@ -429,5 +444,9 @@ export async function getFamilyRecord(
     evalStatus,
     enrollmentData,
     activityItems,
+    kids,
+    grownOutCount,
+    historyPersonIds: historyOrder([...new Set(personYearHistory.map(e => e.personId))], allMembers),
+    evalTotalByRoom: evalTotalByRoom(currentTeacherClasses, evalStatus),
   }
 }

@@ -14,6 +14,10 @@ import { storePersonNames } from './lib/person-names-store'
 import { runThreeUniverses } from './lib/three-universes-load'
 import { volunteerHistory } from './lib/volunteering'
 import { eventHistory } from './lib/events'
+import { tenantRules } from './lib/rules-context'
+import { academicYearOf, todayOf } from './lib/year-context'
+import { gradeLabel, personAge } from './lib/enrollment'
+import { enrolledByYear, teachingByYear } from './lib/roster-view-fields'
 
 const T = '/v1/tenants/{slug}/roster'
 const OWN = "a caller without roster.read: their own family and, a teacher, this school year's students of their classes"
@@ -70,6 +74,10 @@ export const PERSON_READ_ROUTES: Route[] = [
       postings: S.nullable(S.list(S.row('a classroom posting (src/lib/newsletters-store.ts)'))),
       volunteering: S.list(S.row('a volunteering line')),
       events: S.list(S.row('an event the person was in the audience of')),
+      age: S.nullable(S.num),
+      grade: S.nullable(S.obj({ label: S.str, schoolYear: S.num })),
+      enrolledByYear: S.list(S.obj({ year: S.num, language: S.nullable(S.row('a class of `classes`')), other: S.list(S.row('a class of `classes`')) })),
+      teachingByYear: S.list(S.obj({ year: S.num, classes: S.list(S.row('a class of `teaching`')) })),
     }),
     handle: async c => {
       const pc = c as PersonCall
@@ -94,9 +102,17 @@ export const PERSON_READ_ROUTES: Route[] = [
       const postings = await tenantHasNewsletters(c.tenant.id)
         ? (await newsletterRows(c.tenant.id, { courseIds: personCourseIds(run!, person.id) ?? [], authorPersonId: person.id }, storePersonNames)).rows
         : null
+      // What the page prints beside the person's fields: their age today, their grade in this school year, their
+      // classes by year (the language class and the rest) and what they taught by year, newest first.
+      const rules = await tenantRules(c.tenant.id)
+      const schoolYear = await academicYearOf(c.tenant.id)
       return ok({
         caller: caller ? { role: caller.role, familyId: caller.familyId } : null,
         person, family, members, classes, joined, teaching, fieldHistory, postings, volunteering, events,
+        age: person.birthDate ? personAge(String(person.birthDate), await todayOf(c.tenant.id)) : null,
+        grade: person.firstGradeYear ? { label: gradeLabel(rules.courses.grades, schoolYear, person.firstGradeYear), schoolYear } : null,
+        enrolledByYear: enrolledByYear(classes, rules.courses.languages),
+        teachingByYear: teachingByYear(teaching),
       })
     },
   },

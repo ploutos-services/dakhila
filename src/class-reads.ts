@@ -13,6 +13,7 @@ import { departmentRoster, rosterDepartments } from './lib/department-roster'
 import { joinedIndex } from './lib/student-joined'
 import { sessionTeacherRows } from './lib/mailing-list-teachers'
 import { academicYearOf } from './lib/year-context'
+import { departmentRuns } from './lib/read-sums'
 import { eq } from 'drizzle-orm'
 
 const T = '/v1/tenants/{slug}/roster'
@@ -42,14 +43,20 @@ export const CLASS_READ_ROUTES: Route[] = [
     textParams: ['year'],
     query: { dept: S.str },
     allowed: async c => may(c.caller, 'roster.write'),
-    response: S.obj({ departments: S.list(S.str), roster: S.nullable(S.row('a department roster (src/lib/department-roster.ts DepartmentRoster)')) }),
+    response: S.obj({
+      departments: S.list(S.str), roster: S.nullable(S.row('a department roster (src/lib/department-roster.ts DepartmentRoster)')),
+      counts: S.nullable(S.obj({ families: S.num, volunteering: S.num, notVolunteering: S.num })),
+    }),
     handle: async c => {
       const year = yearOf(c.params.year)
       if (year === null) return badRequest('year must be a number')
       const departments = await rosterDepartments(c.tenant.id, year)
       const current = c.query.dept && departments.includes(c.query.dept) ? c.query.dept : departments[0]
-      if (!current) return ok({ departments, roster: null })
-      return ok({ departments, roster: await departmentRoster(c.tenant.id, year, current, await joinedIndex(c.tenant.id)) })
+      if (!current) return ok({ departments, roster: null, counts: null })
+      const roster = await departmentRoster(c.tenant.id, year, current, await joinedIndex(c.tenant.id))
+      // The department's families, and how many volunteer and do not: printed, never counted by the reader.
+      const volunteering = roster.families.filter(f => f.volunteers).length
+      return ok({ departments, roster, counts: { families: roster.families.length, volunteering, notVolunteering: roster.families.length - volunteering } })
     },
   },
   {
@@ -88,6 +95,9 @@ export const CLASS_READ_ROUTES: Route[] = [
       courses: S.list(S.row('a catalog course (src/lib/roster-classes-view.ts tenantCatalogCourses)')),
       candidates: CANDIDATES,
       deletable: S.list(S.uuid),
+      classCount: S.num,
+      emptyCount: S.num,
+      departments: S.list(S.obj({ department: S.nullable(S.str), classes: S.num, students: S.num })),
     }),
     handle: async c => {
       const pc = c as PersonCall
@@ -112,7 +122,16 @@ export const CLASS_READ_ROUTES: Route[] = [
         const empty = classes.filter(k => Number(k.enrollmentCount || 0) === 0)
         for (const k of empty) if ((await classDeletionBlockers(c.tenant.id, k.id)).length === 0) deletable.push(k.id)
       }
-      return ok({ years: years.map(r => r.year), classes, teachers, studentCount, courses, candidates, deletable })
+      // The sums a reader prints: the classes answered, the empty ones, and each department's run with its classes
+      // and students, in the classes' own order.
+      const enrolled = (k: { enrollmentCount: unknown }) => Number(k.enrollmentCount || 0)
+      return ok({
+        years: years.map(r => r.year), classes, teachers, studentCount, courses, candidates, deletable,
+        classCount: classes.length,
+        emptyCount: classes.filter(k => enrolled(k) === 0).length,
+        departments: departmentRuns(classes, k => k.department ?? null, enrolled)
+          .map(d => ({ department: d.department, classes: d.rows, students: d.sum })),
+      })
     },
   },
   {
