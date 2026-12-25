@@ -20,7 +20,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ploutosservices/dakhila.git"
+    "url": "git+https://github.com/ploutos-services/dakhila.git"
   },
   "engines": {
     "node": ">=20"
