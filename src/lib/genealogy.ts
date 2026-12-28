@@ -24,11 +24,12 @@ export async function getPersonsByTenant(tenantId: string): Promise<Person[]> {
     .orderBy(persons.firstName, persons.lastName)
 }
 
-export async function getPersonById(id: string): Promise<Person | null> {
+/** The tenant's live person by this id, or null. */
+export async function getPersonById(tenantId: string, id: string): Promise<Person | null> {
   const rows = await db
     .select()
     .from(persons)
-    .where(and(eq(persons.id, id), isNull(persons.deletedAt)))
+    .where(and(eq(persons.id, id), eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
     .limit(1)
   return rows[0] ?? null
 }
@@ -82,7 +83,7 @@ export async function getDirectFamily(tenantId: string, personId: string): Promi
   return family
 }
 
-export async function getRelationshipsByPerson(personId: string): Promise<RelatedPerson[]> {
+export async function getRelationshipsByPerson(tenantId: string, personId: string): Promise<RelatedPerson[]> {
   // Get all relationships where this person is either A or B
   const asA = await db
     .select({
@@ -102,6 +103,7 @@ export async function getRelationshipsByPerson(personId: string): Promise<Relate
     .innerJoin(persons, eq(personRelationships.personBId, persons.id))
     .where(
       and(
+        eq(personRelationships.tenantId, tenantId),
         eq(personRelationships.personAId, personId),
         isNull(persons.deletedAt),
       )
@@ -125,6 +127,7 @@ export async function getRelationshipsByPerson(personId: string): Promise<Relate
     .innerJoin(persons, eq(personRelationships.personAId, persons.id))
     .where(
       and(
+        eq(personRelationships.tenantId, tenantId),
         eq(personRelationships.personBId, personId),
         isNull(persons.deletedAt),
       )
@@ -175,29 +178,24 @@ export async function isMarriedIn(tenantId: string, personId: string): Promise<b
 }
 
 /** A relationship's two people; null when there is none by that id. */
-export async function relationshipPeople(relationshipId: string) {
+export async function relationshipPeople(tenantId: string, relationshipId: string) {
   const [rel] = await db.select({ personAId: personRelationships.personAId, personBId: personRelationships.personBId })
-    .from(personRelationships).where(eq(personRelationships.id, relationshipId)).limit(1)
+    .from(personRelationships).where(and(eq(personRelationships.id, relationshipId), eq(personRelationships.tenantId, tenantId))).limit(1)
   return rel ?? null
 }
 
 /** End a relationship with a status and year. */
-export async function endRelationshipRow(relationshipId: string, status: string, endYear: number | null): Promise<void> {
-  await db.update(personRelationships).set({ status, endYear }).where(eq(personRelationships.id, relationshipId))
+export async function endRelationshipRow(tenantId: string, relationshipId: string, status: string, endYear: number | null): Promise<void> {
+  await db.update(personRelationships).set({ status, endYear })
+    .where(and(eq(personRelationships.id, relationshipId), eq(personRelationships.tenantId, tenantId)))
 }
 
-/** A person's address as held now; null when there is no such person. */
-export async function personEmail(personId: string): Promise<string | null> {
-  const [current] = await db.select({ email: persons.email }).from(persons).where(eq(persons.id, personId)).limit(1)
-  return current?.email ?? null
+/** Write the given fields onto the tenant's person. */
+export async function updateGenealogyPerson(tenantId: string, personId: string, fields: GenealogyPersonFields): Promise<void> {
+  await db.update(persons).set(fields).where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId)))
 }
 
-/** Write the given fields onto a person. */
-export async function updateGenealogyPerson(personId: string, fields: GenealogyPersonFields): Promise<void> {
-  await db.update(persons).set(fields).where(eq(persons.id, personId))
-}
-
-/** Delete a relationship. */
-export async function deleteRelationship(relationshipId: string): Promise<void> {
-  await db.delete(personRelationships).where(eq(personRelationships.id, relationshipId))
+/** Delete a relationship of the tenant. */
+export async function deleteRelationship(tenantId: string, relationshipId: string): Promise<void> {
+  await db.delete(personRelationships).where(and(eq(personRelationships.id, relationshipId), eq(personRelationships.tenantId, tenantId)))
 }

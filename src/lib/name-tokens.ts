@@ -4,3 +4,12 @@
 export function nameTokens(name: string): string[] {
   return name.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replace(/[^\p{L} ]/gu, '').split(/\s+/).filter(Boolean)
 }
+
+/** Whether two names have the same first and last word, in either order; a middle name may differ or be missing. A name
+ *  of one word is nobody's: it matches nothing. */
+export function sameFirstAndLastName(a: string, b: string): boolean {
+  const [x, y] = [nameTokens(a), nameTokens(b)]
+  if (x.length < 2 || y.length < 2) return false
+  const ends = (n: string[]) => [n[0], n[n.length - 1]].sort().join(' ')
+  return ends(x) === ends(y)
+}

@@ -49,6 +49,8 @@ export async function emailCheck(tenantId: string, familyId: string, email: stri
 
 const DUPLICATE_EMAIL = "That email is already registered in the system. If it's yours, log in with it instead of adding it here; otherwise use a different email."
 
+const NOT_IN_FAMILY = 'One of the children on this form is not in this family any more. Open the family again and make your changes there.'
+
 /** Remove a family and every person in it; the database decides whether anything still holds it. */
 export async function deleteFamilyAct(tenantId: string, familyId: string): Promise<{ error: string } | { persons: number }> {
   const family = await getFamily(tenantId, familyId)
@@ -158,6 +160,14 @@ export async function updateFamilyAct(tenantId: string, familyId: string, editor
     if (!str(f, `student_${i}_birthDate`)) return { error: `Date of birth is required for ${firstName}` }
   }
 
+  // THE FORM SAVES THIS FAMILY'S CHILDREN AND NOBODY ELSE. A person's id in it is the caller's word, and a parent may
+  // call: an id that is not a live child of this family refuses the whole form before anything is written.
+  const children = await getActiveStudents(tenantId, familyId)
+  for (let i = 0; i < studentCount; i++) {
+    const id = str(f, `student_${i}_id`)
+    if (id && !children.some(c => c.id === id)) return { error: NOT_IN_FAMILY }
+  }
+
   // ONE ADDRESS PER PERSON, CHECKED BEFORE ANYTHING IS WRITTEN — and the refusal says
   // WHERE the address already is, so a parent can tell when it is on another record of the very family being edited.
   //
@@ -221,7 +231,7 @@ export async function updateFamilyAct(tenantId: string, familyId: string, editor
           preferredLanguage: str(f, `student_${i}_language`),
           email: emailField(f, `student_${i}_email`),
           guardian: int(f, `student_${i}_guardian`) ?? 0,
-        })
+        }, editorId)
       } else if (firstName) {
         const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
         const id = await createPerson(tenantId, {
@@ -245,8 +255,7 @@ export async function updateFamilyAct(tenantId: string, familyId: string, editor
     throw err
   }
 
-  const existing = await getActiveStudents(tenantId, familyId)
-  const removedIds = existing.map(s => s.id).filter(id => !submittedIds.includes(id))
+  const removedIds = children.map(s => s.id).filter(id => !submittedIds.includes(id))
   await softDeletePersons(tenantId, removedIds)
   return { familyId }
 }

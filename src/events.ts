@@ -114,7 +114,7 @@ export const EVENT_ROUTES: Route[] = [
     handle: async c => {
       const keys = field.obj(c.body).keys
       if (!Array.isArray(keys)) return refused('keys must be a list')
-      await setWithdrawKeys(c.params.id, keys.map(k => ({ personId: field.str(k, 'personId'), key: field.str(k, 'key') })))
+      await setWithdrawKeys(c.tenant.id, c.params.id, keys.map(k => ({ personId: field.str(k, 'personId'), key: field.str(k, 'key') })))
       return ok({})
     },
   },
@@ -128,7 +128,7 @@ export const EVENT_ROUTES: Route[] = [
     handle: async c => {
       const which = field.str(c.body, 'which')
       if (which !== 'invited' && which !== 'reminded' && which !== 'assignments') return refused('which is invited, reminded or assignments')
-      await markRehearsalSent(c.params.id, which)
+      await markRehearsalSent(c.tenant.id, c.params.id, which)
       return ok({})
     },
   },
@@ -140,7 +140,7 @@ export const EVENT_ROUTES: Route[] = [
     request: S.obj({ googleEventId: S.str }),
     response: S.obj({}),
     handle: async c => {
-      await setRehearsalGoogleEvent(c.params.id, field.str(c.body, 'googleEventId'))
+      await setRehearsalGoogleEvent(c.tenant.id, c.params.id, field.str(c.body, 'googleEventId'))
       return ok({})
     },
   },

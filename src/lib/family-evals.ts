@@ -4,12 +4,12 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { db } from './db'
 import { persons, rosterAvailableClasses, rosterCourseCatalog, rosterEvaluations } from '../tables'
 
-/** The family of the person whose address is exactly `email` (deleted rows included). */
+/** The family of the live person whose address is exactly `email`. */
 export async function familyIdOfAddress(tenantId: string, email: string): Promise<string | null> {
   const userPerson = await db
     .select({ familyId: persons.familyId })
     .from(persons)
-    .where(and(eq(persons.email, email), eq(persons.tenantId, tenantId)))
+    .where(and(eq(persons.email, email), eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
     .limit(1)
   return userPerson[0]?.familyId ?? null
 }

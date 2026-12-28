@@ -9,7 +9,7 @@ import {
   rosterFamilies, persons, PAYMENT_CHARACTER_TUITION,
   eventPayments,
 } from '../tables'
-import { eq, and, isNull, inArray, sql } from 'drizzle-orm'
+import { eq, and, isNull, inArray, ne, sql } from 'drizzle-orm'
 import { sendEmail } from './mail'
 import { platformEmail } from './email-template'
 import { catalogValue } from './message-catalog'
@@ -21,7 +21,7 @@ import { accountRow, bookEntry } from './ledger'
 import { roleMailbox } from './role-mailbox'
 import { ports } from '../ports'
 import { donationReceipt } from './donation-receipt'
-import { nameTokens } from './name-tokens'
+import { nameTokens, sameFirstAndLastName } from './name-tokens'
 import { startOfDayIn } from './zoned'
 import { yearRules } from './year-context'
 
@@ -257,6 +257,20 @@ export type ZelleCheckResult =
   | { status: 'already_recorded'; amount: string; date: string }
   | { status: 'not_found' }
 
+/** Of these references, the ones a payment of the school already holds: booked to any enrollment or event, or a deposit
+ *  that is matched, held for a person or set aside. */
+async function usedReferences(tenantId: string, references: string[]): Promise<Set<string>> {
+  const [enrollments, eventsPaid, incoming] = await Promise.all([
+    db.select({ ref: cashEnrollmentPayments.referenceId }).from(cashEnrollmentPayments)
+      .where(and(eq(cashEnrollmentPayments.tenantId, tenantId), inArray(cashEnrollmentPayments.referenceId, references))),
+    db.select({ ref: eventPayments.referenceId }).from(eventPayments)
+      .where(and(eq(eventPayments.tenantId, tenantId), inArray(eventPayments.referenceId, references))),
+    db.select({ ref: incomingPayments.referenceId }).from(incomingPayments)
+      .where(and(eq(incomingPayments.tenantId, tenantId), inArray(incomingPayments.referenceId, references), ne(incomingPayments.status, 'unmatched'))),
+  ])
+  return new Set([...enrollments, ...eventsPaid, ...incoming].flatMap(r => r.ref ? [r.ref] : []))
+}
+
 // Participant-triggered check: search the deposits since enrollment date for a payment
 // matching the provided sender name, then book it against the enrollment.
 export async function checkZelleForFamily(
@@ -266,25 +280,26 @@ export async function checkZelleForFamily(
   searchName: string,  // name the participant says their bank sends as
 ): Promise<ZelleCheckResult> {
   const deposits = await readZelleDeposits(tenantId, sinceDate)
-  const searchTokens = nameTokens(searchName)
-  if (searchTokens.length === 0) return { status: 'not_found' }
 
-  // THE FIRST DEPOSIT NOT YET BOOKED to this enrollment, not the first by name: a family's second payment (a child added,
+  // BOTH THE FIRST AND THE LAST NAME MUST BE THE PAYER'S: one shared word is another family's as easily as this one's.
+  // Anything less is not booked here and not described; the office confirms it.
+  // THE FIRST DEPOSIT NOT YET USED ANYWHERE, not the first by name: a family's second payment (a child added,
   // a balance owed) was answered "already recorded" with the first one's amount and never booked.
-  const byName = deposits.filter(d =>
-    searchTokens.some(t => nameTokens(d.payer).includes(t)) &&
-    nameTokens(d.payer).some(t => searchTokens.includes(t))
-  )
+  const byName = deposits.filter(d => sameFirstAndLastName(searchName, d.payer))
   if (byName.length === 0) return { status: 'not_found' }
 
   const recorded = await db
     .select({ referenceId: cashEnrollmentPayments.referenceId, amount: cashEnrollmentPayments.amount, paidAt: cashEnrollmentPayments.paidAt })
     .from(cashEnrollmentPayments)
     .where(eq(cashEnrollmentPayments.enrollmentId, enrollmentId))
-  const match = byName.find(d => !recorded.some(r => r.referenceId === d.reference))
+  const used = await usedReferences(tenantId, byName.map(d => d.reference))
+  const match = byName.find(d => !used.has(d.reference))
   if (!match) {
-    const last = recorded.find(r => r.referenceId === byName[byName.length - 1].reference)
-    return { status: 'already_recorded', amount: String(last?.amount ?? byName[byName.length - 1].amount), date: last?.paidAt ?? byName[byName.length - 1].day }
+    // Only a deposit booked to THIS enrollment is described. One used elsewhere is another payer's: its amount and day
+    // are not this family's to read, so the answer is that nothing was found.
+    const own = recorded.filter(r => byName.some(d => d.reference === r.referenceId)).at(-1)
+    if (!own) return { status: 'not_found' }
+    return { status: 'already_recorded', amount: String(own.amount), date: own.paidAt ?? byName.find(d => d.reference === own.referenceId)!.day }
   }
 
   // Import + book
@@ -303,7 +318,14 @@ export async function checkZelleForFamily(
 
   const zelleAccount = await accountRow(tenantId, 'zelle')
 
-  await db.transaction(async (tx) => {
+  const booked = await db.transaction(async (tx) => {
+    // The payment is taken first, while it is still unmatched: two checks at once book it once.
+    const taken = await tx.update(incomingPayments)
+      .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: enrollmentId })
+      .where(and(eq(incomingPayments.id, payment.id), eq(incomingPayments.status, 'unmatched')))
+      .returning({ id: incomingPayments.id })
+    if (taken.length !== 1) return false
+
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId,
@@ -330,10 +352,9 @@ export async function checkZelleForFamily(
       referenceId: payment.referenceId ?? null,
     })
 
-    await tx.update(incomingPayments)
-      .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: enrollmentId })
-      .where(eq(incomingPayments.id, payment.id))
+    return true
   })
+  if (!booked) return { status: 'not_found' }
 
   await maybeMarkEnrollmentPaid(tenantId, enrollmentId)
   return { status: 'found', amount: payment.amount, date: payment.receivedAt }

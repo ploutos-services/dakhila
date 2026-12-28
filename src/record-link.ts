@@ -12,7 +12,7 @@ export const RECORD_LINK_ROUTES: Route[] = [
     permission: null, publicDoor: true, allowed: async () => false,
     response: S.obj({ familyId: S.uuid }),
     handle: async c => {
-      const familyId = await enrollmentFamilyId(c.params.id)
+      const familyId = await enrollmentFamilyId(c.tenant.id, c.params.id)
       return familyId ? ok({ familyId }) : notFound('no such enrollment')
     },
   },

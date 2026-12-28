@@ -44,22 +44,25 @@ export async function createRehearsal(tenantId: string, listId: string, f: Rehea
 }
 
 /** Children's withdraw keys, kept once their family's invitation has gone. */
-export async function setWithdrawKeys(eventId: string, keys: { personId: string; key: string }[]): Promise<void> {
+export async function setWithdrawKeys(tenantId: string, eventId: string, keys: { personId: string; key: string }[]): Promise<void> {
+  const [event] = await db.select({ id: events.id }).from(events).where(and(eq(events.id, eventId), eq(events.tenantId, tenantId))).limit(1)
+  if (!event) return
   for (const k of keys) {
     await db.update(eventPeople).set({ withdrawKey: k.key }).where(and(eq(eventPeople.eventId, eventId), eq(eventPeople.personId, k.personId)))
   }
 }
 
 /** When a rehearsal's mail went. */
-export async function markRehearsalSent(eventId: string, which: 'invited' | 'reminded' | 'assignments'): Promise<void> {
+export async function markRehearsalSent(tenantId: string, eventId: string, which: 'invited' | 'reminded' | 'assignments'): Promise<void> {
   const now = hostNow()
   await db.update(events).set(which === 'invited' ? { invitedAt: now } : which === 'reminded' ? { remindedAt: now } : { assignmentsSentAt: now })
-    .where(eq(events.id, eventId))
+    .where(and(eq(events.id, eventId), eq(events.tenantId, tenantId)))
 }
 
 /** The Google calendar event a rehearsal is on. */
-export async function setRehearsalGoogleEvent(eventId: string, googleEventId: string): Promise<void> {
-  await db.update(events).set({ googleEventId }).where(eq(events.id, eventId))
+export async function setRehearsalGoogleEvent(tenantId: string, eventId: string, googleEventId: string): Promise<void> {
+  await db.update(events).set({ googleEventId })
+    .where(and(eq(events.id, eventId), eq(events.tenantId, tenantId)))
 }
 
 /** The text reminder before a rehearsal — what the email's texting block promises a number whose state is send:
@@ -96,7 +99,7 @@ export async function withdrawByKey(key: string): Promise<WithdrawView | null> {
       // THE KEY IS THE WHOLE AUTHORITY: the act is recorded under the open page and the key it issued,
       // never under whoever happens to be signed in to the host — and so view-as never touches it.
       const actor: Actor = { page: hostPage('withdraw'), event: 'withdraw press', caller: `withdraw key …${key.slice(-4)}` }
-      await syncCalendar(r, await storeCalendarGuests(row.tenantId, await invitees(row.tenantId, row.eventId)), tasks, actor, id => setRehearsalGoogleEvent(r.id, id))
+      await syncCalendar(r, await storeCalendarGuests(row.tenantId, await invitees(row.tenantId, row.eventId)), tasks, actor, id => setRehearsalGoogleEvent(row.tenantId, r.id, id))
     }
   }
   return withdrawView(key)

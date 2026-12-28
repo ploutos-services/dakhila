@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { nameTokens } from './name-tokens'
+import { nameTokens, sameFirstAndLastName } from './name-tokens'
 
 // An ASCII-only tokenizer, for comparison: on an ASCII name the two give the same words.
 const ascii = (name: string) => name.toUpperCase().replace(/[^A-Z ]/g, '').split(/\s+/).filter(Boolean)
@@ -17,5 +17,18 @@ describe('nameTokens', () => {
 
   test('a name in another script keeps its letters', () => {
     expect(nameTokens('Ζωή Σ.')).toEqual(['ΖΩΗ', 'Σ'])
+  })
+})
+
+describe('sameFirstAndLastName', () => {
+  test('the same first and last name match, whatever the case, the middle name or the order', () => {
+    for (const payer of ['ANN EXAMPLE', 'Ann Q. Example', 'EXAMPLE ANN'])
+      expect(sameFirstAndLastName('Ann Example', payer)).toBe(true)
+  })
+
+  test('one shared name, a middle name or a name of one word does not', () => {
+    for (const payer of ['BOB EXAMPLE', 'ANN OTHER', 'BOB ANN EXAMPLE', 'ANN EXAMPLE OTHER', 'EXAMPLE', ''])
+      expect(sameFirstAndLastName('Ann Example', payer)).toBe(false)
+    expect(sameFirstAndLastName('Example', 'EXAMPLE')).toBe(false)
   })
 })

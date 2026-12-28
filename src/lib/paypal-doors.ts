@@ -149,7 +149,8 @@ export async function startDonation(tenantId: string, body: Record<string, unkno
 
 // ── donate-create-order ───────────────────────────────────────────────────────────────────────────────────────────
 export async function donationOrder(tenantId: string, donationId: string, store: Store = db): Promise<DoorAnswer> {
-  const [donation] = await store.select().from(rosterDonations).where(eq(rosterDonations.id, donationId)).limit(1)
+  const [donation] = await store.select().from(rosterDonations)
+    .where(and(eq(rosterDonations.id, donationId), eq(rosterDonations.tenantId, tenantId))).limit(1)
   if (!donation) return answer(404, { error: 'Donation not found' })
   if (!donation.amountIntended) return answer(400, { error: 'No amount specified' })
   // A PUBLIC DOOR: no signed-in person approves a donation. The act is recorded under the donate page and the donation
@@ -163,7 +164,8 @@ export async function donationOrder(tenantId: string, donationId: string, store:
 
 // ── donate-capture-order ──────────────────────────────────────────────────────────────────────────────────────────
 export async function captureDonation(tenantId: string, donationId: string, orderId: string, store: Store = db): Promise<DoorAnswer> {
-  const [donation] = await store.select().from(rosterDonations).where(eq(rosterDonations.id, donationId)).limit(1)
+  const [donation] = await store.select().from(rosterDonations)
+    .where(and(eq(rosterDonations.id, donationId), eq(rosterDonations.tenantId, tenantId))).limit(1)
   if (!donation) return answer(404, { error: 'Donation not found' })
 
   // The order must be the one THIS donation created.
@@ -173,7 +175,8 @@ export async function captureDonation(tenantId: string, donationId: string, orde
   // create-order stamps the pairing; capture refuses any other combination.
   if (donation.paypalOrderId && donation.paypalOrderId !== orderId) return answer(400, { error: 'Order does not belong to this donation' })
   if (!donation.paypalOrderId) return answer(400, { error: 'No order was created for this donation' })
-  if (donation.status === 'received') return answer(409, { error: 'Donation already captured' })
+  // A finished donation reads received, then receipted: only a pending one is captured.
+  if (donation.status !== 'pending') return answer(409, { error: 'Donation already captured' })
 
   // A PUBLIC DOOR: no signed-in person approves a donation. Both acts — the capture and the receipt — are recorded under
   // the donate page and the PayPal order it answers; a row that cannot be completed after the act is

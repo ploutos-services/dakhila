@@ -42,6 +42,6 @@ export const CLASSROOM_READ_ROUTES: Route[] = [
     allowed: async c => may(c.caller, 'google.read'),
     request: S.obj({ classIds: S.list(S.uuid) }),
     response: S.obj({ rosterClasses: S.list(S.obj({ id: S.uuid, section: S.nullable(S.str), courseId: S.nullable(S.uuid) })), catalog: S.list(S.obj({ id: S.uuid, shortCode: S.str })) }),
-    handle: async c => ok(await rosterClassLabelParts(field.strs(c.body, 'classIds'))),
+    handle: async c => ok(await rosterClassLabelParts(c.tenant.id, field.strs(c.body, 'classIds'))),
   },
 ]

@@ -1,17 +1,22 @@
-// A PERSON'S FAMILY ACTS, run by the roster API. Who may is asked inside each act — after the person is found, and for
-// the address after a missing family is made — so each takes the questions as functions the API answers: `mayEdit(familyId)` (roster.write, or a
+// A PERSON'S FAMILY ACTS, run by the roster API. Who may is asked inside each act, after the person is found and before
+// anything is written, so each takes the questions as functions the API answers: `mayEdit(familyId)` (roster.write, or a
 // parent of that family) and `mayRead(familyId)` (family.get's own: roster.read, or the caller's own family).
 import { normalizeEmail } from './email-recipients'
 import { fieldOf, type FormFields } from './roster-family-acts'
 import {
-  personRoleAndFamily, callerRoleAndFamily, createFamilyFor, ensureFamily, personIdAndRole, addFamilyPerson,
+  personRoleAndFamily, callerRoleAndFamily, createFamilyFor, ensureFamily, addFamilyPerson,
   setFamilyParent, setFamilyAddress, personBirthDate, updatePersonFields, type PersonUpdate,
 } from './roster-person-family'
 import { getFamily } from './roster-families'
 import { courseRules } from './rules-context'
 
 export type FamilyActionResult = { ok?: boolean; error?: string; personId?: string }
-export type Questions = { mayEdit: (familyId: string | null) => Promise<boolean>; mayRead: (familyId: string) => Promise<boolean> }
+export type Questions = {
+  mayEdit: (familyId: string | null) => Promise<boolean>
+  mayRead: (familyId: string) => Promise<boolean>
+  /** Whether this address is the caller's own. */
+  isCaller: (email: string | null) => boolean
+}
 
 /** Whether the person at this address is a parent of the family — own-family scope, not a role. */
 export async function isParentByRole(tenantId: string, email: string | null, targetFamilyId: string | null): Promise<boolean> {
@@ -51,11 +56,14 @@ export async function updateFamilyAddressAct(tenantId: string, q: Questions, f: 
   const personId = fieldOf(f, 'personId')
   let familyId = fieldOf(f, 'familyId')
 
-  // No family yet — create one and link this person
+  // No family named: the person's own, and a new one only when they have none. WHO MAY IS ASKED BEFORE THE NEW FAMILY IS
+  // MADE: a writer, or a parent for themselves. Asked after, a refused caller would already have moved the person.
   if (!familyId && personId) {
-    const person = await personIdAndRole(tenantId, personId)
+    const person = await personRoleAndFamily(tenantId, personId)
     if (!person) return { error: 'Person not found' }
-    familyId = await createFamilyFor(tenantId, person.id, person.role)
+    const parentThemselves = (person.role === 'mother' || person.role === 'father') && q.isCaller(person.email)
+    if (!person.familyId && !parentThemselves && !await q.mayEdit(null)) return { error: 'Forbidden' }
+    familyId = person.familyId ?? await createFamilyFor(tenantId, personId, person.role)
   }
   if (!familyId) return { error: 'Family not found' }
 

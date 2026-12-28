@@ -1,6 +1,7 @@
 // A DONATION'S TAX RECEIPT, one letter for every way a donation arrives (the provider's capture, a bank deposit): the
 // school's own words (legal name, its legal status, the name and number of its tax id — school-words) and the amount in
 // its currency. The roster writes no school's standing itself.
+import { esc } from './html-escape'
 import { schoolWord } from './school-words'
 import { feeContext } from './fee-context'
 import { moneyCents } from './fees'
@@ -22,10 +23,10 @@ export async function donationReceipt(tenantId: string, p: {
   // The day first, then the amount, then the rest.
   const ordered = [p.lines[0], { label: 'Amount', value: amount }, ...p.lines.slice(1)].filter(Boolean)
   const html =
-    `<p>Dear ${p.donorName},</p>
+    `<p>Dear ${esc(p.donorName)},</p>
      <p>Thank you for your generous donation of <strong>${amount}</strong> to ${legalName}${via}.</p>
      <p>${heading} ${legalName} is a ${legalStatus} (${taxIdName}: ${taxId}). ${statement}</p>
-     <p>${ordered.map(l => `${l.label}: ${l.value}`).join('<br/>')}</p>
+     <p>${ordered.map(l => `${esc(l.label)}: ${esc(l.value)}`).join('<br/>')}</p>
      <p>Thank you for supporting ${name}.</p>`
   return {
     html,

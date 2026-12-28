@@ -50,16 +50,6 @@ export async function ensureFamily(tenantId: string, personId: string, role: str
   return createFamilyFor(tenantId, personId, role)
 }
 
-/** The person's id and role within the tenant (deleted rows included). */
-export async function personIdAndRole(tenantId: string, personId: string) {
-  const [person] = await db
-    .select({ id: persons.id, role: persons.role })
-    .from(persons)
-    .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId)))
-    .limit(1)
-  return person ?? null
-}
-
 /** A new person in the family — a registry id first, then the row — answering the new id. */
 export async function addFamilyPerson(tenantId: string, familyId: string, fields: Omit<typeof persons.$inferInsert, 'id' | 'tenantId' | 'familyId'>): Promise<string> {
   const id = await birthId(db, 'person', tenantId)

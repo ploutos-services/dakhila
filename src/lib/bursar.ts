@@ -105,14 +105,36 @@ export async function ignoreIncomingPayment(tenantId: string, paymentId: string)
     .where(and(eq(incomingPayments.id, paymentId), eq(incomingPayments.tenantId, tenantId)))
 }
 
-/** Match an incoming payment to a donation: the payment matched, the donation received. */
-export async function matchPaymentToDonation(tenantId: string, paymentId: string, donationId: string): Promise<void> {
-  await db.update(incomingPayments)
-    .set({ status: 'matched', matchedToType: 'donation', matchedToId: donationId })
-    .where(and(eq(incomingPayments.id, paymentId), eq(incomingPayments.tenantId, tenantId)))
-  await db.update(rosterDonations)
-    .set({ status: 'received', paymentId })
-    .where(and(eq(rosterDonations.id, donationId), eq(rosterDonations.tenantId, tenantId)))
+const MATCHED_MEANWHILE = 'This payment was matched meanwhile; nothing was booked.'
+
+/** Take a payment still waiting on a person, inside the transaction that books it: false when another match has it. */
+async function takePayment(tx: Tx, tenantId: string, paymentId: string, matchedToType: string, matchedToId: string): Promise<boolean> {
+  const taken = await tx.update(incomingPayments)
+    .set({ status: 'matched', matchedToType, matchedToId })
+    .where(and(
+      eq(incomingPayments.id, paymentId), eq(incomingPayments.tenantId, tenantId),
+      inArray(incomingPayments.status, WAITING_ON_A_PERSON),
+    ))
+    .returning({ id: incomingPayments.id })
+  return taken.length === 1
+}
+
+/** Match an incoming payment to a pending donation: the payment matched, the donation received. Either both or neither. */
+export async function matchPaymentToDonation(tenantId: string, paymentId: string, donationId: string): Promise<{ error: string } | { success: true }> {
+  try {
+    await db.transaction(async tx => {
+      if (!(await takePayment(tx, tenantId, paymentId, 'donation', donationId))) throw new Refused('This payment is no longer waiting to be matched.')
+      const received = await tx.update(rosterDonations)
+        .set({ status: 'received', paymentId })
+        .where(and(eq(rosterDonations.id, donationId), eq(rosterDonations.tenantId, tenantId), eq(rosterDonations.status, 'pending')))
+        .returning({ id: rosterDonations.id })
+      if (received.length !== 1) throw new Refused('This donation is no longer waiting for a payment.')
+    })
+  } catch (e) {
+    if (e instanceof Refused) return { error: e.message }
+    throw e
+  }
+  return { success: true }
 }
 
 /**
@@ -126,6 +148,7 @@ export async function matchPaymentToEnrollment(tenantId: string, userId: string,
     .where(and(eq(incomingPayments.id, paymentId), eq(incomingPayments.tenantId, tenantId)))
     .limit(1)
   if (!payment) return { error: 'Payment not found.' }
+  if (!WAITING_ON_A_PERSON.includes(payment.status)) return { error: `This payment is ${payment.status}, no longer waiting to be matched.` }
 
   const [enrollment] = await db
     .select({ id: familyEnrollments.id, familyId: familyEnrollments.familyId })
@@ -137,7 +160,9 @@ export async function matchPaymentToEnrollment(tenantId: string, userId: string,
   const method = payment.source === 'paypal' ? 'paypal' : 'zelle'
   const account = await accountRow(tenantId, method)
 
-  await db.transaction(async (tx) => {
+  const booked = await db.transaction(async (tx) => {
+    // The payment is taken first: two presses at once book it once.
+    if (!(await takePayment(tx, tenantId, paymentId, 'enrollment', enrollmentId))) return false
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId: tenantId,
@@ -168,10 +193,9 @@ export async function matchPaymentToEnrollment(tenantId: string, userId: string,
       referenceId: payment.referenceId ?? null,
     })
 
-    await tx.update(incomingPayments)
-      .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: enrollmentId })
-      .where(eq(incomingPayments.id, paymentId))
+    return true
   })
+  if (!booked) return { error: MATCHED_MEANWHILE }
 
   await maybeMarkEnrollmentPaid(tenantId, enrollmentId)
   return { familyId: enrollment.familyId }
@@ -506,7 +530,7 @@ export async function matchPaymentToEvent(tenantId: string, userId: string, paym
   try {
     await db.transaction(async tx => {
       if (!(await bookIncomingToEvent(tx, tenantId, userId, payment, eventId, familyId, { status: WAITING_ON_A_PERSON, type: null }, null))) {
-        throw new Refused('This payment was matched meanwhile; nothing was booked.')
+        throw new Refused(MATCHED_MEANWHILE)
       }
     })
   } catch (e) {

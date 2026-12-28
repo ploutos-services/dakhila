@@ -113,7 +113,7 @@ export const BURSAR_ROUTES: Route[] = [
     method: 'POST', path: `${IP}/match/donation`, operationId: 'incomingPayment.matchDonation',
     summary: 'Match an incoming payment to a pending donation.',
     ...write, request: S.obj({ donationId: S.uuid }), response: S.done,
-    handle: async c => { await matchPaymentToDonation(c.tenant.id, c.params.id, field.str(c.body, 'donationId')); return ok({ success: true }) },
+    handle: async c => result(await matchPaymentToDonation(c.tenant.id, c.params.id, field.str(c.body, 'donationId'))),
   },
   {
     method: 'POST', path: `${IP}/match/enrollment`, operationId: 'incomingPayment.matchEnrollment',

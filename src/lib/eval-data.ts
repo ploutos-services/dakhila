@@ -8,7 +8,7 @@ import {
   rosterEvalTemplates, rosterTeacherCommentCodes, rosterTeachers,
   persons, rosterFamilies,
 } from '../tables'
-import { eq, and, inArray, or } from 'drizzle-orm'
+import { eq, and, inArray, isNull, or } from 'drizzle-orm'
 import { schoolYearLabel } from './enrollment'
 import { ports } from '../ports'
 import { courseRules } from './rules-context'
@@ -205,7 +205,7 @@ export async function evaluationFamilyMayView(tenantId: string, evalId: string, 
   const [userPerson] = await db
     .select({ familyId: persons.familyId })
     .from(persons)
-    .where(and(eq(persons.email, email), eq(persons.tenantId, tenantId)))
+    .where(and(eq(persons.email, email), eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
     .limit(1)
   const [studentPerson] = await db
     .select({ familyId: persons.familyId })

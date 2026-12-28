@@ -128,9 +128,9 @@ export async function setTeacherTypeInClasses(tenantId: string, classIds: string
 }
 
 /** Take a person off every one of the classes as teacher. */
-export async function removeTeacherFromClasses(classIds: string[], personId: string): Promise<void> {
+export async function removeTeacherFromClasses(tenantId: string, classIds: string[], personId: string): Promise<void> {
   await db.delete(rosterTeachers).where(
-    and(inArray(rosterTeachers.classId, classIds), eq(rosterTeachers.personId, personId))
+    and(eq(rosterTeachers.tenantId, tenantId), inArray(rosterTeachers.classId, classIds), eq(rosterTeachers.personId, personId))
   )
 }
 

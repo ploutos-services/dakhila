@@ -55,12 +55,12 @@ export function rosterClassesOfClassroom(tenantId: string, courseId: string) {
 }
 
 /** The given roster classes' section and catalog course, and each catalog course's short code. */
-export async function rosterClassLabelParts(classIds: string[]) {
+export async function rosterClassLabelParts(tenantId: string, classIds: string[]) {
   const rosterClasses = classIds.length > 0
     ? await db
         .select({ id: rosterAvailableClasses.id, section: rosterAvailableClasses.section, courseId: rosterAvailableClasses.courseId })
         .from(rosterAvailableClasses)
-        .where(inArray(rosterAvailableClasses.id, classIds))
+        .where(and(eq(rosterAvailableClasses.tenantId, tenantId), inArray(rosterAvailableClasses.id, classIds)))
     : []
   const catalogIds = rosterClasses.map(r => r.courseId).filter(Boolean) as string[]
   const catalog = catalogIds.length > 0

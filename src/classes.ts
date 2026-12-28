@@ -86,7 +86,7 @@ export const CLASS_ROUTES: Route[] = [
     request: S.obj({ classIds: S.list(S.uuid) }),
     response: S.obj({}),
     handle: async c => {
-      await removeTeacherFromClasses(field.strs(c.body, 'classIds'), c.params.id)
+      await removeTeacherFromClasses(c.tenant.id, field.strs(c.body, 'classIds'), c.params.id)
       return ok({})
     },
   },

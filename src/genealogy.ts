@@ -61,7 +61,7 @@ const TREE = S.obj({
   })),
 })
 
-/** The tree, and the person asked (the path's `person`) with their relationships. getPersonById reads the id as given. */
+/** The tree, and the person asked (the path's `person`) with their relationships; a person of another tenant is null. */
 async function tree(c: PersonCall) {
   const self = await selfOf(c)
   const [persons, relationships, family] = await Promise.all([
@@ -72,7 +72,7 @@ async function tree(c: PersonCall) {
   return ok({
     persons, relationships, self, directFamily: [...family],
     may: { write: may(c.caller, WRITE), tenantWrite: may(c.caller, 'tenant.write') },
-    selected: person ? { person: await getPersonById(person), relationships: await getRelationshipsByPerson(person) } : null,
+    selected: person ? { person: await getPersonById(c.tenant.id, person), relationships: await getRelationshipsByPerson(c.tenant.id, person) } : null,
   })
 }
 
@@ -116,6 +116,7 @@ export const GENEALOGY_ROUTES: Route[] = [
     handle: async c => {
       const pc = c as PersonCall
       if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, c.params.id))) return refused('Forbidden.')
+      if (!(await getPersonById(c.tenant.id, c.params.id))) return refused('Person not found.')
       if (await isMarriedIn(c.tenant.id, c.params.id)) return refused('A child can only be added to a bloodline member.')
       const fields = personFields(c.body)
       if (!fields.firstName) return refused('Name is required.')
@@ -136,6 +137,7 @@ export const GENEALOGY_ROUTES: Route[] = [
       if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, c.params.id))) return refused('Forbidden.')
       const fields = personFields(c.body)
       if (!fields.firstName) return refused('Name is required.')
+      if (!(await getPersonById(c.tenant.id, c.params.id))) return refused('Person not found.')
       const id = await createGenealogyPerson(c.tenant.id, fields)
       await addRelationship(c.tenant.id, c.params.id, id, 'spouse')
       return ok({ success: true, id })
@@ -153,7 +155,8 @@ export const GENEALOGY_ROUTES: Route[] = [
       if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, c.params.id))) return refused('Forbidden.')
       const fields = personFields(c.body)
       if (!fields.firstName) return refused('Name is required.')
-      await updateGenealogyPerson(c.params.id, fields)
+      if (!(await getPersonById(c.tenant.id, c.params.id))) return refused('Person not found.')
+      await updateGenealogyPerson(c.tenant.id, c.params.id, fields)
       return ok({ success: true })
     },
   },
@@ -166,14 +169,12 @@ export const GENEALOGY_ROUTES: Route[] = [
     response: S.done,
     handle: async c => {
       const pc = c as PersonCall
-      if (!may(pc.caller, WRITE)) {
-        const rel = await relationshipPeople(c.params.id)
-        if (!rel) return refused('Relationship not found.')
-        if (!(await inOwnFamily(pc, rel.personAId, rel.personBId))) return refused('Forbidden.')
-      }
+      const rel = await relationshipPeople(c.tenant.id, c.params.id)
+      if (!rel) return refused('Relationship not found.')
+      if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, rel.personAId, rel.personBId))) return refused('Forbidden.')
       const status = field.str(c.body, 'status')
       if (!['divorced', 'separated', 'widowed'].includes(status)) return refused('Invalid status.')
-      await endRelationshipRow(c.params.id, status, field.numOrNull(c.body, 'endYear'))
+      await endRelationshipRow(c.tenant.id, c.params.id, status, field.numOrNull(c.body, 'endYear'))
       return ok({ success: true })
     },
   },
@@ -183,6 +184,6 @@ export const GENEALOGY_ROUTES: Route[] = [
     permission: WRITE,
     allowed: async c => may(c.caller, WRITE),
     response: S.done,
-    handle: async c => { await deleteRelationship(c.params.id); return ok({ success: true }) },
+    handle: async c => { await deleteRelationship(c.tenant.id, c.params.id); return ok({ success: true }) },
   },
 ]

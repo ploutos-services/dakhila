@@ -1,0 +1,135 @@
+// AN ID IN A REQUEST IS THE CALLER'S WORD. Each act below is handed an id that is not the caller's to use, and writes
+// nothing. The store is a recorder: it keeps every statement and answers the rows a test hands it.
+import { beforeEach, describe, expect, test } from 'vitest'
+import { usePorts, type Ports } from '../ports'
+import { fakePorts } from '../ports-fake'
+import {
+  deleteRelationship, endRelationshipRow, getPersonById, getRelationshipsByPerson, relationshipPeople, updateGenealogyPerson,
+} from './genealogy'
+import { donationReceipt } from './donation-receipt'
+import { matchPaymentToDonation } from './bursar'
+import { updateFamilyAddressAct } from './roster-person-acts'
+import { saveFamilyEnrollment } from './family-enrollment-writes'
+import { checkZelleForFamily } from './zelle'
+import { removeTeacherFromClasses } from './roster-class-writes'
+import { rosterClassLabelParts } from './classroom-roster'
+import { markRehearsalSent, setRehearsalGoogleEvent, setWithdrawKeys } from './rehearsal-writes'
+import { enrollmentFamilyId } from './enrollment-family'
+import { captureDonation, donationOrder } from './paypal-doors'
+
+const TENANT = 'tenant-a'
+type Statement = { text: string; values: unknown[] }
+let ran: Statement[] = []
+let rowsFor: (s: Statement) => unknown[][] = () => []
+
+const pool = {
+  query: async (q: string | { text: string }, values: unknown[] = []) => {
+    const s = { text: (typeof q === 'string' ? q : q.text).toLowerCase(), values }
+    ran.push(s)
+    return { rows: rowsFor(s) }
+  },
+}
+const writes = () => ran.filter(s => /^(insert|update|delete)/.test(s.text))
+
+let deposits: { reference: string; payer: string; amount: string; day: string; receivedAt: Date }[] = []
+beforeEach(() => {
+  ran = []
+  rowsFor = () => []
+  usePorts(fakePorts({
+    pool: pool as unknown as Ports['pool'],
+    deposits: { since: async () => deposits } as unknown as Ports['deposits'],
+    tenants: { ...fakePorts().tenants, byId: async () => ({ timezone: 'UTC' }) } as unknown as Ports['tenants'],
+  }))
+})
+
+describe('the family tree, by id', () => {
+  test('every read and write of a person or a relationship names the tenant', async () => {
+    await getPersonById(TENANT, 'p')
+    await getRelationshipsByPerson(TENANT, 'p')
+    await relationshipPeople(TENANT, 'r')
+    await endRelationshipRow(TENANT, 'r', 'divorced', null)
+    await updateGenealogyPerson(TENANT, 'p', { firstName: 'X' } as Parameters<typeof updateGenealogyPerson>[2])
+    await deleteRelationship(TENANT, 'r')
+    expect(ran.length).toBeGreaterThanOrEqual(6)
+    for (const s of ran) {
+      expect(s.text).toContain('"tenant_id" = ')
+      expect(s.values).toContain(TENANT)
+    }
+  })
+})
+
+describe('a class, a rehearsal, an enrollment and a donation, by id', () => {
+  test('every read and write names the tenant, and a donation of another tenant is not found', async () => {
+    await removeTeacherFromClasses(TENANT, ['c'], 'p')
+    await rosterClassLabelParts(TENANT, ['c'])
+    await markRehearsalSent(TENANT, 'e', 'invited')
+    await setRehearsalGoogleEvent(TENANT, 'e', 'g')
+    await setWithdrawKeys(TENANT, 'e', [{ personId: 'p', key: 'k' }])
+    await enrollmentFamilyId(TENANT, 'enr')
+    expect((await donationOrder(TENANT, 'don')).status).toBe(404)
+    expect((await captureDonation(TENANT, 'don', 'order')).status).toBe(404)
+    expect(ran).toHaveLength(8)
+    for (const s of ran) {
+      expect(s.text).toContain('"tenant_id" = ')
+      expect(s.values).toContain(TENANT)
+    }
+  })
+})
+
+describe('a person\'s address', () => {
+  const person = (familyId: string | null) => (s: Statement) => /from "persons"/.test(s.text) ? [['a@example.test', 'mother', familyId]] : []
+  const nobody = { mayEdit: async () => false, mayRead: async () => false, isCaller: () => false }
+  test('a refused caller makes no family and moves nobody', async () => {
+    rowsFor = person(null)
+    expect(await updateFamilyAddressAct(TENANT, nobody, { personId: 'p' })).toEqual({ error: 'Forbidden' })
+    expect(writes()).toEqual([])
+  })
+  test('a person who has a family is not given another', async () => {
+    rowsFor = person('fam')
+    expect(await updateFamilyAddressAct(TENANT, nobody, { personId: 'p' })).toEqual({ error: 'Forbidden' })
+    expect(writes()).toEqual([])
+  })
+})
+
+describe('an enrollment\'s students', () => {
+  test('a student who is not a live person of the family refuses the whole list', async () => {
+    expect(await saveFamilyEnrollment(TENANT, 'fam', 2026, ['stranger'])).toEqual({ error: 'One or more of these students are not in this family.' })
+    expect(ran[0].values).toEqual(expect.arrayContaining([TENANT, 'fam', 'stranger']))
+    expect(writes()).toEqual([])
+  })
+})
+
+describe('a deposit a family asks about', () => {
+  test('one another payment holds is not described and not booked', async () => {
+    deposits = [{ reference: 'REF', payer: 'SOMEBODY ELSE', amount: '100.00', day: '2026-11-01', receivedAt: new Date('2026-11-01T12:00:00Z') }]
+    // Nothing booked to this enrollment; the reference is held by a payment of the school.
+    rowsFor = s => /from "cash_enrollment_payments"/.test(s.text) && s.values.includes('REF') ? [['REF']] : []
+    expect(await checkZelleForFamily(TENANT, 'enr', '2026-10-01', 'Somebody Else')).toEqual({ status: 'not_found' })
+    expect(ran.some(s => s.values.includes('REF'))).toBe(true)
+    expect(writes()).toEqual([])
+  })
+  test('one whose payer shares only one name is not booked', async () => {
+    deposits = [{ reference: 'REF', payer: 'SOMEBODY ELSE', amount: '100.00', day: '2026-11-01', receivedAt: new Date('2026-11-01T12:00:00Z') }]
+    for (const typed of ['Another Else', 'Else', 'Somebody Other', '']) {
+      expect(await checkZelleForFamily(TENANT, 'enr', '2026-10-01', typed)).toEqual({ status: 'not_found' })
+    }
+    expect(ran).toEqual([])
+  })
+})
+
+describe('a payment matched to a donation', () => {
+  test('one no longer waiting is refused, and the donation is not touched', async () => {
+    expect(await matchPaymentToDonation(TENANT, 'pay', 'don')).toEqual({ error: 'This payment is no longer waiting to be matched.' })
+    expect(writes().map(s => s.text)).toEqual([expect.stringContaining('update "incoming_payments"')])
+    expect(ran.at(-1)!.text).toBe('rollback')
+  })
+})
+
+describe('a donation\'s receipt', () => {
+  test('a name is text in the letter, never markup', async () => {
+    const r = await donationReceipt(TENANT, { donorName: '<b>A</b>', amount: 5, lines: [{ label: 'Date', value: '<i>today</i>' }] })
+    expect(r.html).toContain('Dear &lt;b&gt;A&lt;/b&gt;,')
+    expect(r.html).toContain('Date: &lt;i&gt;today&lt;/i&gt;')
+    expect(r.text).toContain('Dear <b>A</b>,')
+  })
+})

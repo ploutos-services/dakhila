@@ -102,7 +102,9 @@ export async function saveFamilyEnrollment(tenantId: string, familyId: string, y
     const studentRecords = await db
       .select({ id: persons.id, firstGradeYear: persons.firstGradeYear, preferredLanguage: persons.preferredLanguage, firstName: persons.firstName })
       .from(persons)
-      .where(and(eq(persons.tenantId, tenantId), inArray(persons.id, studentIds)))
+      .where(and(eq(persons.tenantId, tenantId), eq(persons.familyId, familyId), inArray(persons.id, studentIds), isNull(persons.deletedAt)))
+    // The ids are the caller's word, and a parent may call: each is a live person of this family, or nothing is saved.
+    if (studentIds.some(id => !studentRecords.some(s => s.id === id))) return { error: 'One or more of these students are not in this family.' }
     for (const s of studentRecords) {
       if (!s.firstGradeYear) return { error: 'One or more students do not have a grade year set.' }
       const g = gradeLevel(year, s.firstGradeYear)

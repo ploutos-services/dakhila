@@ -192,7 +192,7 @@ export async function sendEvaluationEmail(opts: {
   const [student] = await db
     .select({ firstName: persons.firstName, lastName: persons.lastName, familyId: persons.familyId })
     .from(persons)
-    .where(eq(persons.id, studentId))
+    .where(and(eq(persons.id, studentId), eq(persons.tenantId, tenant.id)))
     .limit(1)
   if (!student) return
 
