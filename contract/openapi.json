@@ -10972,7 +10972,7 @@
       },
       "get": {
         "operationId": "family.list",
-        "summary": "The families list: the tenant's families newest first, and every live person's name, family and address — for a reader; a caller without roster.read gets their own family only.",
+        "summary": "The families list: the tenant's families newest first, and every live person's name, family and address — for a reader; a caller without roster.read gets their own family and, for a teacher, the students of their classes.",
         "security": [
           {
             "rosterToken": []
@@ -14901,7 +14901,7 @@
     "/v1/tenants/{slug}/roster/follow-up/{year}": {
       "get": {
         "operationId": "followUp.year",
-        "summary": "The follow-up tracker for a year: every family's row and the tenant's family ids for a roster writer, the caller's own family's row for anyone else; and the last year each family enrolled.",
+        "summary": "The follow-up tracker for a year: every family's row and the tenant's family ids for a roster writer, the caller's own family's row for anyone else; and the last year each of those families enrolled.",
         "security": [
           {
             "rosterToken": []
@@ -20677,7 +20677,7 @@
     "/v1/tenants/{slug}/roster/calendar/event-types/{id}": {
       "put": {
         "operationId": "calendar.renameEventType",
-        "summary": "An event type renamed.",
+        "summary": "An event type renamed; the school day and the holiday are refused.",
         "security": [
           {
             "rosterToken": []
@@ -20849,7 +20849,7 @@
       },
       "delete": {
         "operationId": "calendar.deleteEventType",
-        "summary": "An event type removed, refused while any event in any year uses it.",
+        "summary": "An event type removed, refused while any event in any year uses it; the school day and the holiday are refused.",
         "security": [
           {
             "rosterToken": []
@@ -22084,7 +22084,7 @@
     "/v1/tenants/{slug}/roster/classes/{id}": {
       "delete": {
         "operationId": "class.delete",
-        "summary": "A current-session class that never had a child removed, its Google Classroom archived first; refused, with why, otherwise.",
+        "summary": "A current-session class with no child in it removed, its Google Classroom archived first; refused, with why, otherwise. A child taken out of the class earlier does not hold it, and that placement goes with it.",
         "security": [
           {
             "rosterToken": []
@@ -23301,7 +23301,7 @@
     "/v1/tenants/{slug}/roster/persons/{id}/teacher-account": {
       "post": {
         "operationId": "classroom.provision",
-        "summary": "A school Workspace account made for a person, recorded, and its temporary password mailed to their personal address — one act or neither; refused, with why, for a person who already has one or has no personal address.",
+        "summary": "A school Workspace account made for a person, recorded, then its temporary password mailed to their personal address; a mail that fails leaves the account made and recorded. Refused, with why, for a person who already has one or has no personal address.",
         "security": [
           {
             "rosterToken": []

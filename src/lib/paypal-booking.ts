@@ -13,7 +13,7 @@ import { maybeMarkEnrollmentPaid } from './enrollment-ops'
 import { birthId } from './registry-id'
 import { accountRow, bookEntry, setEntryReference } from './ledger'
 import { readOrderCapture, readPaypalTransactions, type PaypalTransaction } from './paypal'
-import { nameTokens } from './name-tokens'
+import { namedAsPayer } from './name-tokens'
 
 export async function importPaypalTransactions(tenantId: string, transactions: PaypalTransaction[]): Promise<number> {
   let imported = 0
@@ -62,89 +62,53 @@ export async function matchPaypalPayments(tenantId: string): Promise<{ matched: 
   for (const payment of unmatchedPayments) {
     let matchedEnrollmentId: string | null = null
 
-    // Step 1: email-based match — look up person by payer email, find their family's enrollment
-    if (payment.senderEmail) {
-      const [person] = await db
-        .select({ familyId: persons.familyId })
-        .from(persons)
+    // Booked only when the payer has both the first and the last name of a parent, as Zelle's (zelle.ts). Anything less
+    // stays unmatched for the office, a payment from a parent's own address included.
+    if (payment.senderName) {
+      const enrollmentRows = await db
+        .select({
+          id:        familyEnrollments.id,
+          familyId:  familyEnrollments.familyId,
+          fatherId:  rosterFamilies.fatherId,
+          motherId:  rosterFamilies.motherId,
+        })
+        .from(familyEnrollments)
+        .innerJoin(rosterFamilies, eq(rosterFamilies.id, familyEnrollments.familyId))
         .where(and(
-          eq(persons.tenantId, tenantId),
-          eq(persons.email, payment.senderEmail),
-          isNull(persons.deletedAt),
+          eq(familyEnrollments.tenantId, tenantId),
+          sql`${familyEnrollments.status} != 'cancelled'`,
         ))
-        .limit(1)
 
-      if (person?.familyId) {
-        const enrollmentsOfFamily = await db
-          .select({
-            id:        familyEnrollments.id,
-            createdAt: familyEnrollments.createdAt,
-          })
-          .from(familyEnrollments)
-          .where(and(
-            eq(familyEnrollments.tenantId, tenantId),
-            eq(familyEnrollments.familyId, person.familyId),
-            sql`${familyEnrollments.status} != 'cancelled'`,
-          ))
+      const candidates: { id: string; familyId: string | null; names: string[] }[] = []
+      const owing = await owedAndPaid(enrollmentRows.map(e => e.id))
+      for (const e of enrollmentRows) {
+        const money = owing.get(e.id)
+        if (!money || money.owed <= 0 || money.paid >= money.owed) continue
 
-        const owing = await owedAndPaid(enrollmentsOfFamily.map(e => e.id))
-        for (const e of enrollmentsOfFamily) {
-          const money = owing.get(e.id)
-          if (!money || money.owed <= 0 || money.paid >= money.owed) continue
-
-          matchedEnrollmentId = e.id
-          break
-        }
+        const parentIds = [e.fatherId, e.motherId].filter(Boolean) as string[]
+        const parents = parentIds.length > 0
+          ? await db
+              .select({ firstName: persons.firstName, lastName: persons.lastName })
+              .from(persons)
+              .where(inArray(persons.id, parentIds))
+          : []
+        candidates.push({ id: e.id, familyId: e.familyId, names: parents.map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`) })
       }
-    }
 
-    // Step 2: name-based match — same token approach as Zelle
-    if (!matchedEnrollmentId && payment.senderName) {
-      const senderTokens = nameTokens(payment.senderName)
-
-      if (senderTokens.length > 0) {
-        const enrollmentRows = await db
-          .select({
-            id:        familyEnrollments.id,
-            familyId:  familyEnrollments.familyId,
-            fatherId:  rosterFamilies.fatherId,
-            motherId:  rosterFamilies.motherId,
-            createdAt: familyEnrollments.createdAt,
-          })
-          .from(familyEnrollments)
-          .innerJoin(rosterFamilies, eq(rosterFamilies.id, familyEnrollments.familyId))
+      const named = namedAsPayer(payment.senderName, candidates)
+      if (named.length === 1) matchedEnrollmentId = named[0].id
+      else if (named.length > 1 && payment.senderEmail) {
+        // Several enrollments under that name: the payer's address says which family, and its first that owes takes it.
+        const [person] = await db
+          .select({ familyId: persons.familyId })
+          .from(persons)
           .where(and(
-            eq(familyEnrollments.tenantId, tenantId),
-            sql`${familyEnrollments.status} != 'cancelled'`,
+            eq(persons.tenantId, tenantId),
+            eq(persons.email, payment.senderEmail),
+            isNull(persons.deletedAt),
           ))
-
-        type Candidate = { id: string; name: string }
-        const candidates: Candidate[] = []
-
-        const owing = await owedAndPaid(enrollmentRows.map(e => e.id))
-        for (const e of enrollmentRows) {
-          const money = owing.get(e.id)
-          if (!money || money.owed <= 0 || money.paid >= money.owed) continue
-
-          const parentIds = [e.fatherId, e.motherId].filter(Boolean) as string[]
-          const parentNames = parentIds.length > 0
-            ? await db
-                .select({ firstName: persons.firstName, lastName: persons.lastName })
-                .from(persons)
-                .where(inArray(persons.id, parentIds))
-            : []
-
-          const familyName = parentNames.map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`).join(' ')
-          candidates.push({ id: e.id, name: familyName })
-        }
-
-        for (const token of senderTokens) {
-          const hits = candidates.filter(c => nameTokens(c.name).includes(token))
-          if (hits.length === 1) {
-            matchedEnrollmentId = hits[0].id
-            break
-          }
-        }
+          .limit(1)
+        if (person?.familyId) matchedEnrollmentId = named.find(c => c.familyId === person.familyId)?.id ?? null
       }
     }
 

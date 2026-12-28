@@ -1,7 +1,6 @@
-// The family identification printed at the bottom of every email addressed to a
-// family, and the link it points at.
-//
-// The family identification goes at the bottom of the email, as a link to the roster.
+// The family identification an email addressed to a family may carry, and the link
+// it points at. Nothing in this repository calls familyRef(), and the enrollment
+// invitation goes out without one.
 //
 // It lives in one function because an email that names a family has to name it
 // the same way every time. Two emails about one family printing different

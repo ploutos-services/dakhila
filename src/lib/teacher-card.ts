@@ -82,7 +82,7 @@ export type TeacherCard = {
   teacher: boolean
   /** The teacher's school-domain address — the account they must switch to in Google. */
   classroomEmail: string | null
-  /** null when the roster's Google reading was refused — joined is then null on every student. */
+  /** false when the roster's Google reading was refused — joined is then null on every student; null when the person teaches nothing. */
   runAccepted: boolean | null
   classrooms: TeacherCardClassroom[]
 }

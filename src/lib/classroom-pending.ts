@@ -1,6 +1,6 @@
 // WHO BELONGS IN EACH CLASSROOM, AND WHO HAS NOT JOINED — read from the three-universes run, the one
-// place that knows it. Every count of joined and pending members, every list of a classroom's participants and
-// every list of members Google holds that the roster places nobody for reads this, so none can disagree.
+// place that knows it. The classroom board (classroom-board.ts) works out its own not-joined and to-remove rows from the
+// same run, not through this file.
 //
 // No reader keeps a roster of its own for a classroom: one knowing only the roster classes linked to
 // it knows nobody on the school board, and would offer to remove every parent, child and teacher there.

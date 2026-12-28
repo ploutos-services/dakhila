@@ -13,6 +13,11 @@ export function notMade(statement: string, to: string[] = []): NotMade {
   return { made: false, statement: `not made in this environment — ${statement}`, to }
 }
 
+/** The act Google refused or failed, with its reason: handed back like an act not made, for the same screen. */
+export function refusedByGoogle(statement: string, e: unknown): NotMade {
+  return { made: false, statement: `${statement}: ${e instanceof Error ? e.message : String(e)}`, to: [] }
+}
+
 export function isNotMade(v: unknown): v is NotMade {
   return typeof v === 'object' && v !== null && (v as { made?: unknown }).made === false
     && typeof (v as { statement?: unknown }).statement === 'string'

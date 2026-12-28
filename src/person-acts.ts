@@ -18,6 +18,7 @@ function questions(c: PersonCall): Questions {
     mayEdit: async familyId => may(c.caller, 'roster.write') || isParentByRole(c.tenant.id, c.caller.email, familyId),
     mayRead: familyId => mayOrOwn(c, 'roster.read', familyId),
     isCaller: email => !!email && email.toLowerCase() === c.caller.email.toLowerCase(),
+    editor: c.caller.userId,
   }
 }
 

@@ -130,7 +130,7 @@ export async function createClassroomForClasses(
   } catch (linkError) {
     // The course exists at Google but nothing was linked — archive it so no
     // half-created classroom survives (whole thing works or nothing works).
-    await outwardAct(
+    const left = await outwardAct(
       { tenantId, kind: 'classroom', actor, role: OWNER, destination: `course ${courseId} (archived: its classes could not be linked)`, delivery: 'real' },
       async () => {
         await classroom.courses.patch({
@@ -140,8 +140,8 @@ export async function createClassroomForClasses(
         })
         return { value: undefined, vendorRef: courseId }
       },
-    ).catch(() => {})
-    return { error: String(linkError) }
+    ).then(() => '', e => ` The Google Classroom ${courseId} was made and could not be archived: ${e instanceof Error ? e.message : String(e)}`)
+    return { error: `${String(linkError)}${left}` }
   }
 
   return { courseId }

@@ -6,17 +6,18 @@ import { hostTables } from '../host-tables'
 import { birthId, dropIds } from './registry-id'
 import { logChanges, fieldHistory } from './record-history'
 
-// FIELD-EDIT HISTORY: every change a person or family edit makes is kept, old value and new,
+// FIELD-EDIT HISTORY: a change updatePerson or updateFamily makes is kept, old value and new,
 // so a parent's correction of their own record can be undone and answered for.
 //
-// Recorded HERE, at the one door, rather than at each caller: updatePerson and
-// updateFamily are the roster's only writers of these tables, so a new caller
-// inherits history without remembering to ask for it.
+// Recorded HERE rather than at each caller: an edit of a roster person or family goes through
+// these two, so a new caller inherits history without remembering to ask for it. Not logged: a
+// row added or removed, a family's parents set by setFamilyParents or at intake
+// (intake-person.ts), and the family tree's own edits (genealogy.ts).
 //
 // A person's id IS its registry id (createPerson takes the registry id first and uses it as
-// the row id), so person changes are logged under it directly. A FAMILY's changes are
-// attributed to the family's own row id — see
-// familyChangeSubject below for why that is honest rather than a cheat.
+// the row id), so person changes are logged under it directly. A FAMILY's changes are logged
+// under its mother's id, or its father's (familyChangeSubject below); a family with no parent
+// yet logs nothing.
 function diffFields<T extends Record<string, unknown>>(
   before: T, after: Partial<T>,
 ): Record<string, [unknown, unknown]> {
@@ -45,6 +46,7 @@ export type PersonData = {
   preferredLanguage?: string | null
   guardian?: number | null
   familyId?: string | null
+  classroomEmail?: string | null
 }
 
 export async function createPerson(tenantId: string, data: PersonData): Promise<string> {
@@ -77,12 +79,10 @@ export async function softDeletePersons(tenantId: string, personIds: string[]): 
 // THE DELETE, LIMITED: a family is deleted only when it has no enrollment and no other history — no foreign key is
 // violated by the delete.
 //
-// A real delete, one transaction, and the DATABASE decides whether it may
-// happen: anything still referencing the family or its people raises a foreign
-// key violation, the transaction rolls back whole, and the caller is told what
-// held it. Nothing is checked in advance — a pre-flight count is a second
-// opinion that can disagree with the constraint, and the constraint is the one
-// that is true at the moment of the write.
+// A real delete, one transaction. claimsOnFamily asks every table with a foreign
+// key to the family or its people first, inside that transaction, and a row found
+// refuses the delete and is named to the caller. A foreign key violation the check
+// missed rolls the transaction back whole and is reported the same way.
 //
 // No soft delete: a family that is gone is gone, so there is no hidden-but-present state for a
 // read to forget to filter, and no removed family's address stays in a live mail group.
@@ -114,8 +114,8 @@ export function pgError(e: unknown): PgError | null {
 }
 
 /**
- * Every table that points at roster_families or persons, and whether the database would
- * REFUSE a delete or silently CASCADE it — read from the catalogue, never listed here.
+ * The tables that point at roster_families, persons or the record ids and hold a row of this family — the foreign keys
+ * read from the catalogue, never listed here. A key that would refuse the delete and one that would cascade count alike.
  *
  * WHY THIS EXISTS. A delete may break no history, and letting the constraints decide does not deliver that: some
  * foreign keys are ON DELETE CASCADE, and a cascade does not raise 23503 — it deletes. A family with an enrollment

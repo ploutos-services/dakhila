@@ -1,4 +1,5 @@
-// Shared enrollment state transitions: every caller that moves an enrollment's state imports them from here.
+// Shared enrollment state transitions. family-enrollment.ts and family-enrollment-writes.ts also write an enrollment's
+// status: set by the office, cancelled, opted out.
 
 import { db } from './db'
 import {

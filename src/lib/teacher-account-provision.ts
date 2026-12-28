@@ -14,14 +14,15 @@ import { leadTeacherEmail } from './google-school'
 import { schoolYearLabel } from './enrollment'
 import { isNotMade } from './not-made'
 import { workspaceDomain } from './role-mailbox'
+import { updatePerson } from './roster-families'
 import { schoolWord, teacherMailWords } from './school-words'
 
 /** `notMade`: off production the account was not made — the statement, shown where the address would be. */
 export type ProvisionResult = { address?: string; sentTo?: string; notMade?: string; error?: string }
 
 /**
- * Create a school account for a person and mail its temporary password to their PERSONAL address — one act
- * or neither. Refuses a person who already holds a classroom address or has no personal address.
+ * Create a school account for a person and mail its temporary password to their PERSONAL address, in that
+ * order. Refuses a person who already holds a classroom address or has no personal address.
  */
 export async function provisionTeacherAccount(tenantId: string, personId: string, year: number, actor: Actor): Promise<ProvisionResult> {
   const [person] = await db
@@ -56,10 +57,10 @@ export async function provisionTeacherAccount(tenantId: string, personId: string
   const address = chooseAddress((await tenantRules(tenantId)).codes.teacherAddresses, person.firstName, person.lastName ?? '', taken, domain)
   const created = await createGoogleAccount(tenantId, address, person.firstName, person.lastName ?? '', actor, { email: person.email, phone: person.phone })
   // Stored only when made: an address no account answers to is not kept.
-  if (!isNotMade(created)) await db.update(persons).set({ classroomEmail: created.address }).where(eq(persons.id, person.id))
+  if (!isNotMade(created)) await updatePerson(tenantId, person.id, { classroomEmail: created.address }, 'person' in actor ? actor.person.userId : null)
 
-  // The password exists only in this moment — the account and the email that
-  // carries it are one act or neither.
+  // The password exists only in this moment. The account is already made and
+  // recorded: a mail that fails leaves it so, with its password told to nobody.
   const lead = await leadTeacherEmail(tenantId)
   const mail = teacherAccountEmail({
     contactEmail: lead,

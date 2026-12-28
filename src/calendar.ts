@@ -175,7 +175,7 @@ export const CALENDAR_ROUTES: Route[] = [
   },
   {
     method: 'PUT', path: `${T}/event-types/{id}`, operationId: 'calendar.renameEventType',
-    summary: 'An event type renamed.',
+    summary: 'An event type renamed; the school day and the holiday are refused.',
     permission: 'tenant.write',
     textParams: ['id'],
     allowed: async c => may(c.caller, 'tenant.write'),
@@ -184,13 +184,12 @@ export const CALENDAR_ROUTES: Route[] = [
     handle: async c => {
       const id = intOf(c.params.id)
       if (id === null) return badRequest('id must be a number')
-      await renameEventTypeTo(c.tenant.id, id, field.str(c.body, 'name'))
-      return ok({})
+      return result(await renameEventTypeTo(c.tenant.id, id, field.str(c.body, 'name')))
     },
   },
   {
     method: 'DELETE', path: `${T}/event-types/{id}`, operationId: 'calendar.deleteEventType',
-    summary: 'An event type removed, refused while any event in any year uses it.',
+    summary: 'An event type removed, refused while any event in any year uses it; the school day and the holiday are refused.',
     permission: 'tenant.write',
     textParams: ['id'],
     allowed: async c => may(c.caller, 'tenant.write'),

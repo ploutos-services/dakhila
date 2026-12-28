@@ -1,4 +1,4 @@
-// THE TUITION RECONCILIATION'S ROWS — every enrollment of the year whose paid differs from what it owes, labelled by
+// THE TUITION RECONCILIATION'S ROWS — every enrollment of the year that has paid something other than what it owes, labelled by
 // its parents. One reader for every view of it: no two codes for the same idea. What owed and paid are is tuition-owed-store.ts.
 import { enrollmentsOfYear, familiesWithParents } from './enrollment-reads'
 import { owedAndPaid } from './tuition-owed-store'

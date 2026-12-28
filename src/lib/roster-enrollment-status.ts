@@ -2,8 +2,8 @@
 //
 // ONE HOME, and it is the school's: the codes are stored values (never renumbered), and their labels and the groups the
 // screens filter by are the school's rules (SchoolRules.codes.enrollmentStatus).
-// Every reader asks here with the rules it was handed, so the export, the family read and the chatbot never disagree
-// about the same family.
+// A reader asks here with the rules it was handed. Three read the school's rules directly: the export (which prints a
+// blank for a code with no label, where this prints the code), principal-work.ts and family-reads.ts.
 import type { SchoolRules } from '../ports'
 
 export type StatusCodes = Pick<SchoolRules['codes'], 'enrollmentStatus'>

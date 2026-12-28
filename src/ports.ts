@@ -23,7 +23,8 @@ export type Identity = {
    *  user's name, and the impersonator its sign-in named. Believed only from the host application. */
   viewHeaders: { viewedAs: string; viewedAsName: string; impersonator: string }
   /** The header naming a run (runs.ts) beside the host application's certificate, with no token. Believed only from
-   *  the host application of this deployment, and only on an operation whose `runs` name it. */
+   *  the host application of this deployment (the run `proof`: only from `proofApplication`), and only on an operation
+   *  whose `runs` name it. */
   runHeader: string
   /** The application whose certificate may call the run `proof` (runs.ts), and only on a tenant whose row says
    *  `synthetic: true`: the host's production proof. Absent, no
@@ -63,7 +64,7 @@ export type Phone = {
 
 /** How a card paid, which decides its fee's rate: in the card fields, or through Apple Pay. */
 export type CardWay = 'card' | 'apple_pay'
-/** The card that paid, as the provider names it; only CREDIT carries the credit-card fee. */
+/** The card that paid, as the provider names it; which types carry the card fee is the school's list (cardsCarryingFee). */
 export type CardType = 'CREDIT' | 'DEBIT' | 'PREPAID' | 'STORE' | 'UNKNOWN'
 
 /** A captured order: the provider's transaction id, the amount, its fee (null when the provider stated none, never

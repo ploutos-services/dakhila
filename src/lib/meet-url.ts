@@ -1,7 +1,7 @@
-// A Meet code becomes a URL in exactly one place, store-free, so any reader may import it;
-// `classroom-links.ts`, which opens the store, re-exports it.
+// A Meet code as a URL, store-free, so any reader may import it; `classroom-links.ts`, which opens the store, re-exports
+// it. Some readers still write the same URL themselves (session-view.ts, course-labels.ts, teacher-card.ts).
 
-/** A Meet code becomes a URL in exactly one place. */
+/** A Meet code as its URL, or null for none. */
 export function meetUrl(meet: string | null | undefined): string | null {
   const code = meet?.trim()
   return code ? `https://meet.google.com/${code}` : null

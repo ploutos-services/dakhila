@@ -116,7 +116,7 @@ export const CLASS_READ_ROUTES: Route[] = [
       const reached = may(pc.caller, 'roster.read') ? null : await classIdsReachedBy(pc.caller.email, c.tenant.id, await ownFamilyOf(pc.store, pc.caller))
       const classes = reached ? everyClass.filter(k => reached.has(k.id)) : everyClass
       const teachers = reached ? everyTeacher.filter(t => reached.has(t.classId)) : everyTeacher
-      // The delete rule is asked only of the empty classes, which are answered only with `all`.
+      // The delete rule is asked only of the empty classes, and only with `all`; the empty classes themselves are always answered.
       const deletable: string[] = []
       if (c.query.all === '1' && may(pc.caller, 'roster.delete')) {
         const empty = classes.filter(k => Number(k.enrollmentCount || 0) === 0)

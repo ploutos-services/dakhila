@@ -1,6 +1,6 @@
 // TEACHER VACATIONS: the principal's and the teacher's own, their reads and their one act (lib/roster-teacher-vacation.ts,
 // teacher-vacation-mark.ts). The principal's ask roster.write; the teacher's own ask that the caller be a teacher this
-// school year (requireTeacherSelf), found by the address they signed in with, so a mark lands only on their own row.
+// school year (selfOf), found by the address they signed in with, so a mark lands only on their own row.
 import { may } from './access'
 import type { PersonCall, Route } from './routes'
 import { badRequest, field, notFound, ok, refused, result, S } from './op'

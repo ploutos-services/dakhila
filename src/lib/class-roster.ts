@@ -2,7 +2,7 @@
 // what the sender sends is what they are looking at.
 //
 // It also decides the two things about COLUMNS that are facts about the rows, not about a screen:
-//   - a column no row fills is dropped;
+//   - a column no row fills is dropped, except the address, kept whenever the class has a student;
 //   - a student attribute every row shares is an attribute of the class, and moves up to it. When
 //     the rows differ it stays a column: it is each student's own preferred language, not the class's.
 import type { TeacherType } from './teacher-type'

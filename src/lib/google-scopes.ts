@@ -1,4 +1,4 @@
-// THE GOOGLE SCOPES THE ROSTER ASKS, ONE PLACE. Each set is what one roster caller requests when it acts AS an account;
+// THE GOOGLE SCOPES THE ROSTER ASKS, except the calendar's, which google-calendar.ts holds. Each set is what one roster caller requests when it acts AS an account;
 // a host that checks a tenant's account ahead of use can ask for these same sets, so its check asks exactly what the
 // code will ask. Pure: no imports.
 const A = 'https://www.googleapis.com/auth/'

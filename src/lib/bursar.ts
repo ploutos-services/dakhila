@@ -364,8 +364,7 @@ export type EnrollmentForMatching = { id: string; year: number; fatherLast: stri
 
 export async function getEnrollmentsForMatching(tenantId: string): Promise<EnrollmentForMatching[]> {
   // The family's name is the family's to give: the father's surname, the mother's when there is
-  // no father. familySurname() is the one rule, shared with the placement
-  // sync, so a family cannot read "?" on one screen and by name on another — applied by the reader.
+  // no father — applied by the reader. enrollment-placement-sync.ts writes the same choice itself.
   const mother = alias(persons, 'mother')
   const rows = await db
     .select({
@@ -391,7 +390,7 @@ export async function getEnrollmentsForMatching(tenantId: string): Promise<Enrol
 
 // ── A PAYMENT MATCHED TO AN EVENT BY A PERSON ────────────────────────────────────────
 // An event's payment that did not come through the family's card is matched here, on the payer's word through the bursar.
-// Nothing matches an event on its own: the automatic matchers (zelle.ts, paypal.ts) read `unmatched` rows only and
+// Nothing matches an event on its own: the automatic matchers (zelle.ts, paypal-booking.ts) read `unmatched` rows only and
 // book only what expects money from a family, and an event expects no amount.
 
 /** The incoming payment statuses a person may still match: unmatched, and held (a person's Undo). */

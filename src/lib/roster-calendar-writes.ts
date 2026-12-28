@@ -247,16 +247,19 @@ export async function addEventTypeNamed(tenantId: string, text: string): Promise
   return {}
 }
 
-/** Rename an event type. */
-export async function renameEventTypeTo(tenantId: string, id: number, text: string): Promise<void> {
+/** Rename an event type; the school day and the holiday are refused. */
+export async function renameEventTypeTo(tenantId: string, id: number, text: string): Promise<{ error?: string }> {
+  if (systemEventTypes(await calendarRules(tenantId)).includes(id)) return { error: 'School day and holiday cannot be renamed.' }
   await db
     .update(rosterEventTypes)
     .set({ name: text })
     .where(and(eq(rosterEventTypes.id, id), eq(rosterEventTypes.tenantId, tenantId)))
+  return {}
 }
 
-/** Delete an event type no event uses, in any year. */
+/** Delete an event type no event uses, in any year; the school day and the holiday are refused. */
 export async function deleteUnusedEventType(tenantId: string, id: number): Promise<{ error?: string }> {
+  if (systemEventTypes(await calendarRules(tenantId)).includes(id)) return { error: 'School day and holiday cannot be deleted.' }
 
   const inUse = await db
     .select({ id: rosterEvents.id })

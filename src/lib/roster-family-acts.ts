@@ -51,12 +51,11 @@ const DUPLICATE_EMAIL = "That email is already registered in the system. If it's
 
 const NOT_IN_FAMILY = 'One of the children on this form is not in this family any more. Open the family again and make your changes there.'
 
-/** Remove a family and every person in it; the database decides whether anything still holds it. */
+/** Remove a family and every person in it, unless a row of another table still holds it (hardDeleteFamily). */
 export async function deleteFamilyAct(tenantId: string, familyId: string): Promise<{ error: string } | { persons: number }> {
   const family = await getFamily(tenantId, familyId)
   if (!family) return { error: 'Family not found.' }
-  // A real delete, and the database decides. A family with an
-  // enrolment or any other history is refused and told what holds it.
+  // A real delete. A family with an enrolment or any other history is refused and told what holds it.
   try {
     return await hardDeleteFamily(tenantId, familyId)
   } catch (e) {
@@ -136,7 +135,8 @@ export async function createFamilyAct(tenantId: string, f: FormFields): Promise<
 }
 
 /** The family edit form saved: its parents, address and children; a child left off the form is removed. `editorId`
- *  is who edited, carried to every write so the history names them. */
+ *  is who edited, carried to every change of an existing row so the history names them; a person added or removed is
+ *  not logged. */
 export async function updateFamilyAct(tenantId: string, familyId: string, editorId: string | null, f: FormFields): Promise<{ error: string } | { familyId: string }> {
   const family = await getFamily(tenantId, familyId)
   if (!family) return { error: 'Family not found.' }
@@ -173,7 +173,8 @@ export async function updateFamilyAct(tenantId: string, familyId: string, editor
   //
   // It runs BEFORE the writes for a second reason: these updates are not in a
   // transaction, so a 23505 raised half way through leaves the parents saved and the
-  // students not. Catching it here means the whole form is refused or none of it is.
+  // students not. An address another record holds is caught here, before anything is written. A duplicate phone, or one
+  // new address typed on two rows of this form, is not: it is refused at its write, and what was written before it stays.
   const submitted: { email: string; personId: string | null; label: string }[] = []
   if (motherFirst && motherEmail) submitted.push({ email: motherEmail, personId: family.motherId, label: 'the mother' })
   if (fatherFirst && fatherEmail) submitted.push({ email: fatherEmail, personId: family.fatherId, label: 'the father' })

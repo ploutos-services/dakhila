@@ -1,9 +1,8 @@
-// A ROSTER CLASS'S SHORT FORM INCLUDES ITS SECTION — one property, one place.
+// A ROSTER CLASS'S SHORT FORM INCLUDES ITS SECTION: course code X2 with section B is "X2B" — never the course code alone,
+// and never "X2-B", "X2 · B" or "X2 (B)". Two readers still write it with a space, "X2 B": an event's class list
+// (events.ts) and the title of an export (roster-export.ts).
 //
-// The short form is a property of the roster class and includes the section: course code X2 with section B is "X2B",
-// on every list, dropdown and export alike — never the course code alone, and never "X2-B", "X2 · B" or "X2 (B)".
-//
-// Pure: no store import, so every reader formats a class the same way.
+// Pure: no store import, so any reader may import it.
 
 export type RosterClassCodeParts = { shortCode: string | null; section: string | null }
 

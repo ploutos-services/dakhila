@@ -96,7 +96,8 @@ export async function familyEnrollmentId(tenantId: string, familyId: string, yea
 export async function saveFamilyEnrollment(tenantId: string, familyId: string, year: number, studentIds: string[]): Promise<{ error: string } | { success: true; enrollmentId: string }> {
 
   // Validate all submitted students are in a grade the school teaches and have preferredLanguage set — AGAINST THE
-  // YEAR BEING ENROLLED, the same year getEligibleKids() offers a child by, so a child offered is never refused here.
+  // YEAR BEING ENROLLED, the same year getEligibleKids() offers a child by. A child offered with no preferred language is
+  // refused here, by name.
   if (studentIds.length > 0) {
     const { grades } = await courseRules(tenantId)
     const studentRecords = await db

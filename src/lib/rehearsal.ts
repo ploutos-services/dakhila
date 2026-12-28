@@ -4,9 +4,9 @@
 // loses their spot on the invitation list.
 //
 // A rehearsal is an event (events.ts) that names a list and a performance day; the performance is that list's
-// day (volunteering.ts). This file holds what joins them: setting one up, the invitation (a Google Calendar
-// invitation where the host makes one, an email per family always), the withdraw key, the reminder, the assignments email, and who may be
-// put on the performance day.
+// day (volunteering.ts). This file holds the reads that join them: what setting one up needs, who is
+// invited and at which addresses, the withdraw key's reader, and who may be put on the performance day. The writes are
+// rehearsal-writes.ts, the calendar invitation rehearsal-calendar.ts, and the three mails the host's jobs.
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from './db'
 import { eventPeople, events, persons } from '../tables'

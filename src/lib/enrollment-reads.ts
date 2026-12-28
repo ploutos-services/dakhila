@@ -17,7 +17,7 @@ export function trackerRowsWithStatus(tenantId: string, year: number, statuses: 
     ))
 }
 
-/** Every enrollment of the year: its id, family, status, and the day it was first made (the fee's rate, tuition-owed.ts). */
+/** Every enrollment of the year: its id, family, status, and the day it was first made. The fee's rate goes by the first payment, not by that day (tuition-owed.ts). */
 export function enrollmentsOfYear(tenantId: string, year: number) {
   return db
     .select({

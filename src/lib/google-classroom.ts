@@ -18,7 +18,7 @@ async function classroomAct<T>(tenantId: string, actor: Actor, role: string, des
 }
 
 // THE GOOGLE WRITE GATE: only production writes to Google — the same gate as email. Every other environment reads
-// Google as production does and writes nothing to it. Off production every write function below returns NotMade BEFORE
+// Google and writes nothing to it; the one read it leaves out is the directory's taken addresses (teacher-account.ts). Off production every write function below returns NotMade BEFORE
 // any secret read or Google call — no stock id is handed back, so nothing fake is stored. The store side still writes, and the
 // flow goes on past the statement, so flows remain testable end to end.
 

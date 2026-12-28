@@ -1,10 +1,13 @@
-// THE NO-ADDRESS GATE: this repository names no deployment. Every address in every file — a URL's host, an e-mail
-// address's domain, a bare host name, an IPv4 address — fails unless it is one of:
+// THE NO-ADDRESS GATE: this repository names no deployment. An address — a URL's host, an e-mail address's domain, a bare
+// host name under a top-level domain on the list below, an IPv4 address — fails unless it is one of:
 //   - a name reserved for documentation and tests (RFC 2606, RFC 6761): the .test, .example, .invalid and .localhost
 //     top-level domains, and example.com, example.org and example.net with their subdomains;
+//   - a loopback address, or the unspecified address;
 //   - a host on scripts/address-allow.json, in a file its entry admits, each entry carrying its reason.
+// Not read: the allow list itself, and the lockfile's lines other than `resolved`.
 // A school's or a host's addresses reach the server through its ports at run time and are never written here.
-// Run: `npm run check-addresses`. Exit 0 when every address passes; each failure as `file:line: address`.
+// Run: `npm run check-addresses`. Exit 1 on any fault: an address as `file:line: address`, a binary file, and an allow
+// entry that admits nothing.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'

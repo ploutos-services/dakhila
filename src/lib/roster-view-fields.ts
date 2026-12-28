@@ -13,7 +13,7 @@ type Child = { id: string; role: string | null; birthDate: string | null; firstG
 export type KidView = { id: string; age: number | null; grade: string; eligible: boolean }
 
 /** The family's children, oldest first (earliest first grade year; one with none keeps its place), and how many of them
- *  have grown out of the roster. */
+ *  cannot enroll: grown out, too young, or with no first grade year. */
 export function kidsView(members: Child[], today: string, academicYear: number, enrollmentYear: number, grades: Grades): { kids: KidView[]; grownOutCount: number } {
   const kids = members
     .filter(m => m.role === 'boy' || m.role === 'girl')

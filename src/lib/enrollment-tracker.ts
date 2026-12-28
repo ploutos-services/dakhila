@@ -82,12 +82,12 @@ export async function enrolledStudentsOfFamilies(tenantId: string, year: number,
     ))
 }
 
-/** The last year each family of the tenant holds an enrollment for. */
-export function lastEnrolledYears(tenantId: string) {
+/** The last year each family of the tenant holds an enrollment for; `familyId` narrows to one family. */
+export function lastEnrolledYears(tenantId: string, familyId?: string) {
   return db
     .select({ familyId: familyEnrollments.familyId, lastYear: max(familyEnrollments.year) })
     .from(familyEnrollments)
-    .where(eq(familyEnrollments.tenantId, tenantId))
+    .where(and(eq(familyEnrollments.tenantId, tenantId), familyId ? eq(familyEnrollments.familyId, familyId) : undefined))
     .groupBy(familyEnrollments.familyId)
 }
 

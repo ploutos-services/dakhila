@@ -35,7 +35,7 @@ export const ROLE_BUNDLES: Record<RoleName, Permission[]> = {
   coordinator: ['volunteer.read', 'volunteer.write', 'volunteer.delete', 'event.read', 'event.write', 'event.delete'],
   'genealogy-reader': ['genealogy.read'],
   'genealogy-editor': objectAll('genealogy'),
-  // A current teacher: every family read, placement, the Classroom views, every class's postings, the Drive searched.
+  // A current teacher: their own family and their classes' students (access.ts scopeOfCaller), placement, the Classroom views, every class's postings, the Drive searched.
   teacher: ['placement.read', 'placement.write', 'google.read', 'newsletter.read', 'drive.read'],
   // Their own household only.
   family: ['household.read'],

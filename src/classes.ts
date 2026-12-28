@@ -42,7 +42,7 @@ export const CLASS_ROUTES: Route[] = [
   },
   {
     method: 'DELETE', path: `${T}/{id}`, operationId: 'class.delete',
-    summary: 'A current-session class that never had a child removed, its Google Classroom archived first; refused, with why, otherwise.',
+    summary: 'A current-session class with no child in it removed, its Google Classroom archived first; refused, with why, otherwise. A child taken out of the class earlier does not hold it, and that placement goes with it.',
     permission: 'roster.delete',
     allowed: async c => may(c.caller, 'roster.delete'),
     response: S.obj({ year: S.num, 'notMade?': S.str }),

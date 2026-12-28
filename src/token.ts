@@ -19,7 +19,7 @@ let discoveryRead = false
 
 async function keySet(issuer: string): Promise<ReturnType<typeof createRemoteJWKSet>> {
   if (keys) return keys
-  // Under the host's declared bound for a call to the door, as every outward call is.
+  // Under the host's declared bound for a call to the door. The key set below is fetched under its own five seconds.
   const doc = await ports().host.bounded('oidc', async signal => {
     const res = await fetch(`${issuer.replace(/\/$/, '')}/.well-known/openid-configuration`, { signal })
     if (!res.ok) throw new Error(`discovery answered ${res.status}`)

@@ -91,7 +91,7 @@ async function classesByPerson(tenantId: string, familyId: string, year: number)
 
 /**
  * THE FAMILY CARD: the three-universes run's family card, full detail, plus each participant's family details.
- * NO dates of birth. ONE SOURCE: the answer adds to the run's card and reads nothing else independently. No id parameter in any
+ * NO dates of birth. Beside the run's card it reads the family's persons, its schedule and the course names. No id parameter in any
  * mode — a caller can never ask for another family.
  */
 export async function familyCardAnswer(tenant: Tenant, email: string): Promise<SeamAnswer> {
@@ -135,8 +135,9 @@ export async function familyCardAnswer(tenant: Tenant, email: string): Promise<S
   // classes meet even on a day the map cannot be computed.
   const classesFor = await classesByPerson(tenant.id, familyId, year)
 
-  // ONLY ELIGIBLE KIDS LEAVE THIS DOOR: the caller is given details of eligible kids
-  // only. One rule, lib/eligible-kids.ts — the same
+  // ONLY ELIGIBLE KIDS ARE PARTICIPANTS: the caller is given the family details of eligible kids
+  // only. The run's card is not filtered: its row for another child still carries the address, role and course, with the
+  // name left out. One rule, lib/eligible-kids.ts — the same
   // one the invitation and the tracker's column read — against THIS card's school year.
   // Adults are not kids and are never filtered. Children past the last grade, children with no first-grade year and
   // children too young are not handed to the caller.

@@ -14,7 +14,7 @@ const OWN = "anyone else: their own family (their live person's family, matched 
 export const FOLLOW_UP_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/{year}`, operationId: 'followUp.year',
-    summary: "The follow-up tracker for a year: every family's row and the tenant's family ids for a roster writer, the caller's own family's row for anyone else; and the last year each family enrolled.",
+    summary: "The follow-up tracker for a year: every family's row and the tenant's family ids for a roster writer, the caller's own family's row for anyone else; and the last year each of those families enrolled.",
     permission: 'roster.write', alsoAllowed: OWN,
     textParams: ['year'],
     allowed: async () => true,
@@ -28,12 +28,18 @@ export const FOLLOW_UP_ROUTES: Route[] = [
       const pc = c as PersonCall
       const year = parseInt(c.params.year)
       if (!Number.isFinite(year)) return badRequest('year must be a number')
-      const lastEnrolled = await lastEnrolledYears(c.tenant.id)
       if (may(pc.caller, 'roster.write')) {
-        return ok({ lastEnrolled, familyId: null, rows: await followUpRows(c.tenant.id, year), familyIds: (await tenantFamilyIds(c.tenant.id)).map(f => f.id) })
+        return ok({
+          lastEnrolled: await lastEnrolledYears(c.tenant.id), familyId: null,
+          rows: await followUpRows(c.tenant.id, year), familyIds: (await tenantFamilyIds(c.tenant.id)).map(f => f.id),
+        })
       }
       const familyId = await ownFamilyOf(c.store, pc.caller)
-      return ok({ lastEnrolled, familyId, rows: familyId ? await followUpRows(c.tenant.id, year, familyId) : [], familyIds: [] })
+      if (!familyId) return ok({ lastEnrolled: [], familyId: null, rows: [], familyIds: [] })
+      return ok({
+        lastEnrolled: await lastEnrolledYears(c.tenant.id, familyId), familyId,
+        rows: await followUpRows(c.tenant.id, year, familyId), familyIds: [],
+      })
     },
   },
   {

@@ -9,7 +9,7 @@ import { leadTeacherFor } from './google-school'
 import type { CalendarEvent, CalendarRules } from './calendar-types'
 import { calendarRules } from './rules-context'
 import { outwardAct, ViewAsRefused, type Actor } from './outward-act'
-import { notMade, type NotMade } from './not-made'
+import { notMade, refusedByGoogle, type NotMade } from './not-made'
 import { ports } from '../ports'
 import { schoolWord } from './school-words'
 
@@ -60,7 +60,10 @@ export async function createSchoolCalendar(tenantId: string, actor: Actor): Prom
   )
 }
 
-// Create an all-day event. Returns the Google event ID, NotMade off production, or null on failure.
+// The three below mirror a change the school's own calendar already holds, so a failure at Google does not undo it: it
+// comes back as NotMade with Google's reason, which the screen that pressed shows.
+
+// Create an all-day event. Returns the Google event ID, or NotMade: off production, or refused by Google.
 export async function createCalendarEvent(tenantId: string, calendarId: string, event: CalendarEvent, actor: Actor): Promise<string | NotMade | null> {
   const real = isProduction()
   try {
@@ -84,7 +87,7 @@ export async function createCalendarEvent(tenantId: string, calendarId: string, 
     )
   } catch (e) {
     if (e instanceof ViewAsRefused) throw e
-    return null
+    return refusedByGoogle(`Google Calendar: ${event.date} was not added`, e)
   }
 }
 
@@ -109,7 +112,7 @@ export async function updateCalendarEvent(tenantId: string, calendarId: string, 
     )
   } catch (e) {
     if (e instanceof ViewAsRefused) throw e
-    // non-fatal
+    return refusedByGoogle(`Google Calendar: ${event.date} was not renamed`, e)
   }
 }
 
@@ -129,7 +132,7 @@ export async function deleteCalendarEvent(tenantId: string, calendarId: string, 
     )
   } catch (e) {
     if (e instanceof ViewAsRefused) throw e
-    // non-fatal
+    return refusedByGoogle(`Google Calendar: event ${googleEventId} was not removed`, e)
   }
 }
 

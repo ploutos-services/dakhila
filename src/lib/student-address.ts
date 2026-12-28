@@ -65,7 +65,7 @@ export type StudentAddress = {
  *
  * It is settled at check (4) of the three-universes run — the collision report: every
  * participant standing on a contested address DROPS and is shown, rather than one
- * of them being given the address — runThreeUniverses() in three-universes.ts applies it
+ * of them being given the address — computeRun() in three-universes.ts applies it
  * over a cohort, and getBoard() in classroom-board.ts reads that run. The emission rule is what is read; no table
  * records an allocation.
  */

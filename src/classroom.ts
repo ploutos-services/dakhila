@@ -16,6 +16,7 @@ import { assignedTeacherClassroomAddresses } from './lib/teacher-classroom-addre
 import { chooseAddress } from './lib/teacher-account'
 import { tenantRules } from './lib/rules-context'
 import { workspaceDomain } from './lib/role-mailbox'
+import { getPersonById, updatePerson } from './lib/roster-families'
 
 const T = '/v1/tenants/{slug}/roster'
 const PROVISIONED = S.obj({ 'address?': S.str, 'sentTo?': S.str, 'notMade?': S.str })
@@ -58,15 +59,14 @@ export const CLASSROOM_ROUTES: Route[] = [
     request: S.obj({ address: S.str }),
     response: S.obj({}),
     handle: async c => {
-      const done = await c.store.update(persons).set({ classroomEmail: field.str(c.body, 'address') })
-        .where(and(eq(persons.id, c.params.id), eq(persons.tenantId, c.tenant.id)))
-        .returning({ id: persons.id })
-      return done.length ? ok({}) : notFound('no such person in this tenant')
+      if (!await getPersonById(c.tenant.id, c.params.id)) return notFound('no such person in this tenant')
+      await updatePerson(c.tenant.id, c.params.id, { classroomEmail: field.str(c.body, 'address') }, (c as PersonCall).caller.userId)
+      return ok({})
     },
   },
   {
     method: 'POST', path: `${T}/persons/{id}/teacher-account`, operationId: 'classroom.provision',
-    summary: "A school Workspace account made for a person, recorded, and its temporary password mailed to their personal address — one act or neither; refused, with why, for a person who already has one or has no personal address.",
+    summary: "A school Workspace account made for a person, recorded, then its temporary password mailed to their personal address; a mail that fails leaves the account made and recorded. Refused, with why, for a person who already has one or has no personal address.",
     permission: 'google.write',
     allowed: async c => may(c.caller, 'google.write'),
     response: PROVISIONED,

@@ -1,7 +1,7 @@
 // WHO THE CALLER IS, AND WHAT THEY MAY, IN THE TENANT OF THE PATH. The decision is the roster's own (access-rule.ts): given roles from the verified token's
 // roster roles (where the host's Identity.roleClaims says the door puts them), counted where the tenant offers them (the host's answer); teacher and family from the
-// roster's rows; the picked subset from the host. The verified address must be the host's user: a verified address
-// with no user is refused, and nothing is created.
+// roster's rows; the picked subset from the host. A verified address with no user at the host is
+// refused, except on a route marked `addressOnly`; no user is created.
 import { academicYearOf } from './lib/year-context'
 import { type Permission, type RoleName, givenHere, heldFrom, activeFrom, permitted } from './access-rule'
 import { derivedFromRows, familyIdOfIn } from './lib/access-rows'

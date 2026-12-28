@@ -32,7 +32,7 @@ function int(f: FormFields, key: string): number | null {
 }
 
 // THE PARENT FILLS THE FIRST GRADE YEAR; the roster does not decide it. A child saved without one is never eligible, and
-// nothing would tell the family why, so it is refused. Checked before any write, so a refused form changes nothing; the
+// nothing would tell the family why, so a new family's form is refused; the edit form does not ask this. Checked before any write, so a refused form changes nothing; the
 // door checks it first, before it asks.
 export function childMissingFirstGradeYear(f: FormFields): string | null {
   const count = int(f, 'studentCount') ?? 0

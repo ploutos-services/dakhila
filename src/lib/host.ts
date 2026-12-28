@@ -1,5 +1,6 @@
 // THE HOST'S VALUES, AS THE ROSTER'S CODE NAMES THEM (ports.ts `host`): whether this deployment is production — the
-// one environment code may know, and only where an act is irreversible — and the environment's name, for a message only.
+// one environment code may know, asked where an act is irreversible and before the read of the directory's taken
+// addresses (teacher-account.ts) — and the environment's name, for a message only.
 import { ports, type HostPage, type HostRoute } from '../ports'
 
 export function isProduction(): boolean {
@@ -16,7 +17,7 @@ export function hostRoute(name: HostRoute, id?: string): string {
   return ports().host.route(name, id)
 }
 
-/** The instant now, as the host's clock tells it: every stamp the roster writes reads it, never the server's clock. */
+/** The instant now, as the host's clock tells it: the stamps the roster's code writes read it. A column the database fills by default (created_at) reads the database's clock. */
 export function now(): Date {
   return ports().clock.now()
 }

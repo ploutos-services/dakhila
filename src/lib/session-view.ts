@@ -33,9 +33,9 @@ export type GapOwner = 'family' | 'school'
  * for "please join".
  *
  * So an address is a RESOURCE with exactly one holder, and binding it to a person
- * is an ALLOCATION. The state is `unallocated` — this person must be in a
- * classroom and no address is allocated to them — and `absent` (nothing was
- * supplied) is the reason under it.
+ * is an ALLOCATION. A person who must be in a classroom and has no address
+ * allocated is a gap of kind `email-parents`, and `absent` (nothing was supplied)
+ * is the reason under it.
  *
  * Teacher roles use school-issued addresses only, so a teaching parent's personal
  * address is free to lend and teaching consumes no address.

@@ -7,8 +7,9 @@
 // personal address these two strings ARE the door. A class meets on a third, the
 // Meet link.
 //
-// All three are in the store, never written down: every page and mail that names
-// one reads it from here, so a changed link changes everywhere at once.
+// All three come from the store, never written down. Other files compose the join
+// link or the Meet link from the same columns themselves (session-view.ts, course-labels.ts,
+// teacher-card.ts), so a change to a link's form is made there too.
 
 import { classroomShortName } from './classroom-short-name'
 import { ports } from '../ports'

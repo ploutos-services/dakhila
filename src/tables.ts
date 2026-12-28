@@ -101,8 +101,8 @@ export const persons = pgTable('persons', {
   email: text('email'),
   // Google Classroom address. A school-domain address held ONLY so a teacher can be
   // added to a Classroom course on the school's directory. NOT contact info, NOT a sign-in identity — email stays the one identity.
-  // Read by the Classroom code only; excluded from contact surfaces and de-identified
-  // payloads. Purely a classroom attribute.
+  // Read by the Classroom code and by the reads that ask whose an address is (address-identity.ts, intake-person.ts,
+  // host-reads.ts, dashboard.ts); excluded from de-identified payloads.
   classroomEmail: text('classroom_email'),
   role: text('role'),               // 'mother' | 'father' | 'boy' | 'girl'
   firstGradeYear: integer('first_grade_year'),

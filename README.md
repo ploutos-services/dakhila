@@ -21,8 +21,8 @@ only through those ports.
   values, read through the tenants port and refused by name when missing.
 - **The seam** — the answers a public caller such as a school's own website shows a visitor who signed in at the
   door: the family card, the teacher card and the chatbot context, found by the visitor's address (`src/seam.ts`).
-- **The three-universes run** — mapping the roster, Google Classroom and the mailing lists against each other for
-  one session, and naming every place they disagree (`src/lib/three-universes.ts`).
+- **The three-universes run** — mapping the roster and Google Classroom against each other for one session, and naming
+  every place they disagree (`src/lib/three-universes.ts`).
 - **The school board** — the one Google Classroom course every family and teacher joins, for whole-school notices.
 - **Genealogy** — the family tree the roster keeps beside its families: parents, spouses and children across
   generations (`src/genealogy.ts`).
@@ -30,14 +30,16 @@ only through those ports.
   (`src/bursar.ts`).
 - **The chatbot context** — one family's facts, without names or birth dates, for an assistant answering that
   family's questions (`seam.familyContext`).
-- **Production** — the one environment name the code knows, and only where an act cannot be undone: off
-  production, Google writes, mail and texts are stood in for or redirected by the host.
+- **Production** — the one environment name the code knows. Off production, Google writes, mail and texts are stood in
+  for or redirected by the host, and choosing a new teacher address does not read the school's Google directory
+  (`src/lib/teacher-account.ts`).
 
 ## The contract's extensions
 
 `contract/openapi.json` marks each operation with who may call it:
 
-- `x-permission` — the permission the caller's roles must grant.
+- `x-permission` — the permission that admits a caller whose roles grant it. A few operations ask it inside the handler
+  and answer 200 with a refusal; `proof.roundTrip` admits no person at all.
 - `x-also-allowed` — in words, who else is admitted without that permission (for example, a family reading its own
   record); the rule itself is the route's `allowed` function.
 - `x-public-door` — called by the host's own certificate with no person (self-registration, a vendor's webhook);

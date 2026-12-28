@@ -7,7 +7,8 @@ import { persons } from '../tables'
 import { getTenantBySlug } from './tenant'
 import { ports } from '../ports'
 import { tenantRules } from './rules-context'
-import { eq, and, isNull, sql, isNotNull, gte } from 'drizzle-orm'
+import { updatePerson } from './roster-families'
+import { eq, and, sql, isNotNull, gte } from 'drizzle-orm'
 
 export async function reconcileIntakeAddress(email: string, slug: string, displayName?: string | null): Promise<void> {
   // Which tenants use the fallback is the host's to decide: it asks only for those.
@@ -36,5 +37,6 @@ export async function reconcileIntakeAddress(email: string, slug: string, displa
   const candidate = candidates[0]
   if (candidate.email && (await ports().records.userByAddress(candidate.email))) return
   console.warn(`[intake] email mismatch reconciled for person ${candidate.id}`)
-  await db.update(persons).set({ email }).where(eq(persons.id, candidate.id))
+  // No editor: the sign-in changed it, not a person at a form.
+  await updatePerson(tenant.id, candidate.id, { email }, null)
 }

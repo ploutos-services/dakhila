@@ -4,10 +4,9 @@
 import { normalizeEmail } from './email-recipients'
 import { fieldOf, type FormFields } from './roster-family-acts'
 import {
-  personRoleAndFamily, callerRoleAndFamily, createFamilyFor, ensureFamily, addFamilyPerson,
-  setFamilyParent, setFamilyAddress, personBirthDate, updatePersonFields, type PersonUpdate,
+  personRoleAndFamily, callerRoleAndFamily, createFamilyFor, ensureFamily, addFamilyPerson, personBirthDate,
 } from './roster-person-family'
-import { getFamily } from './roster-families'
+import { getFamily, updateFamily, updatePerson, type PersonData } from './roster-families'
 import { courseRules } from './rules-context'
 
 export type FamilyActionResult = { ok?: boolean; error?: string; personId?: string }
@@ -16,6 +15,8 @@ export type Questions = {
   mayRead: (familyId: string) => Promise<boolean>
   /** Whether this address is the caller's own. */
   isCaller: (email: string | null) => boolean
+  /** The host's user making the change, kept with it in the record's history. */
+  editor: string
 }
 
 /** Whether the person at this address is a parent of the family — own-family scope, not a role. */
@@ -40,7 +41,7 @@ export async function addSpouseAct(tenantId: string, q: Questions, f: FormFields
   if (!firstName) return { error: 'First name is required' }
 
   const spouseRole = person.role === 'mother' ? 'father' : 'mother'
-  const familyId = await ensureFamily(tenantId, personId, person.role)
+  const familyId = await ensureFamily(tenantId, personId, person.role, q.editor)
   const spouseId = await addFamilyPerson(tenantId, familyId, {
     firstName,
     lastName:  trimmed(f, 'lastName') || null,
@@ -48,7 +49,7 @@ export async function addSpouseAct(tenantId: string, q: Questions, f: FormFields
     phone:     trimmed(f, 'phone') || null,
     role:      spouseRole,
   })
-  await setFamilyParent(familyId, spouseRole, spouseId)
+  await updateFamily(tenantId, familyId, spouseRole === 'mother' ? { motherId: spouseId } : { fatherId: spouseId }, q.editor)
   return { ok: true, personId: spouseId }
 }
 
@@ -63,7 +64,7 @@ export async function updateFamilyAddressAct(tenantId: string, q: Questions, f: 
     if (!person) return { error: 'Person not found' }
     const parentThemselves = (person.role === 'mother' || person.role === 'father') && q.isCaller(person.email)
     if (!person.familyId && !parentThemselves && !await q.mayEdit(null)) return { error: 'Forbidden' }
-    familyId = person.familyId ?? await createFamilyFor(tenantId, personId, person.role)
+    familyId = person.familyId ?? await createFamilyFor(tenantId, personId, person.role, q.editor)
   }
   if (!familyId) return { error: 'Family not found' }
 
@@ -73,13 +74,13 @@ export async function updateFamilyAddressAct(tenantId: string, q: Questions, f: 
 
   if (!await q.mayEdit(familyId)) return { error: 'Forbidden' }
 
-  await setFamilyAddress(familyId, {
+  await updateFamily(tenantId, familyId, {
     addr1: trimmed(f, 'addr1') || null,
     addr2: trimmed(f, 'addr2') || null,
     city:  trimmed(f, 'city')  || null,
     state: trimmed(f, 'state') || null,
     zip:   trimmed(f, 'zip')   || null,
-  })
+  }, q.editor)
   return { ok: true }
 }
 
@@ -92,7 +93,7 @@ export async function updatePersonAct(tenantId: string, q: Questions, f: FormFie
   const firstName = trimmed(f, 'firstName')
   if (!firstName) return { error: 'First name is required' }
 
-  const updates: PersonUpdate = {
+  const updates: Partial<PersonData> = {
     firstName,
     lastName:          trimmed(f, 'lastName') || null,
     phone:             trimmed(f, 'phone') || null,
@@ -106,7 +107,7 @@ export async function updatePersonAct(tenantId: string, q: Questions, f: FormFie
     const n = parseInt(rawFirstGradeYear, 10)
     if (!isNaN(n)) {
       // Re-fetch birthDate from DB since we only selected email/role/familyId
-      const existingBirthDate = await personBirthDate(personId)
+      const existingBirthDate = await personBirthDate(tenantId, personId)
       const birthYear = updates.birthDate ? yearOfDay(updates.birthDate) : existingBirthDate ? yearOfDay(existingBirthDate) : null
       const earliest = birthYear ? birthYear + (await courseRules(tenantId)).earliestFirstGradeAge : null
       if (earliest && n < earliest) return { error: `First grade year must be at least ${earliest}` }
@@ -114,7 +115,7 @@ export async function updatePersonAct(tenantId: string, q: Questions, f: FormFie
     }
   }
 
-  await updatePersonFields(tenantId, personId, updates)
+  await updatePerson(tenantId, personId, updates, q.editor)
   return { ok: true }
 }
 
@@ -133,7 +134,7 @@ export async function addChildAct(tenantId: string, q: Questions, f: FormFields)
   const earliest = yearOfDay(birthDateVal as string) + (await courseRules(tenantId)).earliestFirstGradeAge
   if (firstGradeYear < earliest) return { error: `First grade year must be at least ${earliest}` }
 
-  const familyId = await ensureFamily(tenantId, personId, person.role)
+  const familyId = await ensureFamily(tenantId, personId, person.role, q.editor)
 
   const gender = fieldOf(f, 'gender') || null
   const childRole = gender === 'girl' ? 'girl' : 'boy'

@@ -270,7 +270,7 @@ const FORBIDDEN_KEYS = [
 ]
 
 // The match refuses a key equal to or ENDING in a forbidden word, so `studentEmail` or
-// `parentName` is refused too. The allowed paths:
+// `parentName` is refused too. The allowed keys, matched by the key's name alone, wherever it stands:
 // - `fullName` on a CLASS, and `className` on a MAP ROW, are course titles, not people.
 // - `personName` on a MAP ROW: the map tells a family which of its people is not yet in a
 //   classroom, and a row that says only "someone" is not an answer a parent can act on. The
@@ -408,7 +408,7 @@ export async function getFamilyContext(
     schoolYear: schoolYearLabel(year),
     asOf: now.toISOString(),
     students: schedule.map(s => ({
-      key: s.personId,      // opaque, stable — NOT s.name, which this payload never carries
+      key: s.personId,      // opaque, stable — not s.name; the only names of people here are the map's (personName, noAddress)
       classes: s.classes.map(c => ({
         shortCode: c.shortCode,
         fullName:  c.fullName,

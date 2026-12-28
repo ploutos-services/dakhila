@@ -21,7 +21,7 @@ const selfOf = (c: PersonCall) => getPersonByEmail(c.tenant.id, c.caller.email)
 /** A writer, or a person in the tree: who may reach any genealogy operation. */
 const writerOrInTree = async (c: PersonCall) => may(c.caller, WRITE) || !!(await selfOf(c))
 
-/** For a caller who is not a writer: whether every one of `ids` is in their direct family. */
+/** For a caller who is not a writer: whether at least one of `ids` is in their direct family. A relationship is asked by its two people, and a descendant's spouse is not in the direct family. */
 async function inOwnFamily(c: PersonCall, ...ids: string[]): Promise<boolean> {
   const self = await selfOf(c)
   if (!self) return false

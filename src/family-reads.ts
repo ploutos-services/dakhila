@@ -57,7 +57,7 @@ export const FAMILY_READ_ROUTES: Route[] = [
   },
   {
     method: 'GET', path: `${T}/families`, operationId: 'family.list',
-    summary: "The families list: the tenant's families newest first, and every live person's name, family and address — for a reader; a caller without roster.read gets their own family only.",
+    summary: "The families list: the tenant's families newest first, and every live person's name, family and address — for a reader; a caller without roster.read gets their own family and, for a teacher, the students of their classes.",
     permission: 'roster.read', alsoAllowed: OWN,
     allowed: async () => true,
     response: LIST,

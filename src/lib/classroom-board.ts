@@ -124,8 +124,8 @@ export type DesiredClass = {
     /** With 'sibling': the other children pointing at the same address. */
     contendingWith?: string[]
     /**
-     * WHY the run gives this student no address — and the ONLY thing that makes a missing address
-     * worth emailing a family about. 'none' is no address anywhere, 'contested' is
+     * WHY the run gives this student no address. A missing address is worth emailing a family about when this or
+     * `contestedBy` is set; getBoard sets the two together. 'none' is no address anywhere, 'contested' is
      * one address, two children. An absent `email` with no problem named here means the
      * run simply had no row for them, which is what a class with no Google classroom looks like.
      */
@@ -410,8 +410,8 @@ export function buildBoard(
 export async function getBoard(tenantId: string, year: number, run: RunResult): Promise<Board> {
   // The run is the caller's: from the roster API (universe.run), or loaded directly by the API's own code.
 
-  // The member names, the Meet links, the boards and the snapshot's age — read whatever the run
-  // concluded, because a refused run still has a board to draw the refusal on.
+  // The members and the snapshot's age are read whatever the run concluded: a refused run still answers the age. The Meet
+  // links and the boards are read only for an accepted run.
   const memberRows: ActualMember[] = await ports().classroom.tenantMembers(tenantId)
   const lastSynced = await ports().classroom.lastSynced(tenantId)
 

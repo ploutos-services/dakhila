@@ -135,7 +135,8 @@ export async function removeTeacherFromClasses(tenantId: string, classIds: strin
 }
 
 /** Archive the linked Google Classroom (production only), then remove the class, its teacher assignments and —
- *  when nothing else names it — its record id. Refuses a class that ever had a child.
+ *  when nothing else names it — its record id. Refuses a class with a child in it; a placement removed earlier does
+ *  not hold the class and goes with it.
  *  Returns the class's year. */
 export async function deleteEmptyClass(tenantId: string, classId: string, actor: Actor): Promise<{ year: number; notMade?: string }> {
   const [cls] = await db.select({ year: rosterAvailableClasses.year, classroomCourseId: rosterAvailableClasses.classroomCourseId })

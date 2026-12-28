@@ -6,8 +6,8 @@ import type { SchoolRules } from '../ports'
 // site's address is not named here: it is the tenant's, read per environment.
 //
 // Two audiences, because one person may be both a teacher and a parent and sign in with one address. So
-// `schoolHelp()` carries both sets and every section says which audience it answers; a reader picks by the question,
-// not by a role. Nothing here is about one person.
+// every section says which audience it answers. `schoolHelp()` carries the family sections always and the teacher
+// sections when the person teaches. Nothing here is about one person.
 //
 // ONE OWNER. Help prose a page shows comes from here, never from a copy in the page.
 //

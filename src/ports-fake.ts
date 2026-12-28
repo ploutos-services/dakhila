@@ -1,5 +1,6 @@
-// Fake ports for the roster's tests: every member refuses by name unless the test hands its own, so a test that
-// reaches a port it did not mean to fails loudly instead of touching anything.
+// Fake ports for the roster's tests: a member refuses by name unless the test hands its own, so a test that reaches a
+// port it did not mean to fails loudly instead of touching anything. The clock, the host's values, the school's rules
+// and words and the identity's deployment answer invented values.
 import type { Ports, SchoolRules } from './ports'
 
 /** An invented school's rules: no real tenant's values, so a test that passes on them proves the logic, not a school. */

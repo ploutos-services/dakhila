@@ -13,3 +13,9 @@ export function sameFirstAndLastName(a: string, b: string): boolean {
   const ends = (n: string[]) => [n[0], n[n.length - 1]].sort().join(' ')
   return ends(x) === ends(y)
 }
+
+/** The candidates one of whose people has the payer's first and last name. Each name is one person's: a first name of
+ *  one parent and a last name of the other are nobody's. */
+export function namedAsPayer<T extends { names: string[] }>(payer: string | null, candidates: T[]): T[] {
+  return payer ? candidates.filter(c => c.names.some(n => sameFirstAndLastName(n, payer))) : []
+}

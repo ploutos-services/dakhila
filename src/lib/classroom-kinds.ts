@@ -43,8 +43,9 @@ export const KIND_LABEL: Record<MoveKind, string> = {
  * button must say by itself.
  *
  * So the button names the act, in the words a principal would use. Every label
- * is a verb phrase, and the ones that send mail say "Email" so a one-way move
- * reads as one before it is pressed.
+ * is a verb phrase, and the ones whose act is a mail say "Email" so a one-way move
+ * reads as one before it is pressed. 'Create account' also mails the new account's
+ * temporary password.
  */
 export const KIND_BUTTON: Record<MoveKind, string> = {
   'create-classroom': 'Create classroom',

@@ -16,6 +16,11 @@ import { rosterClassLabelParts } from './classroom-roster'
 import { markRehearsalSent, setRehearsalGoogleEvent, setWithdrawKeys } from './rehearsal-writes'
 import { enrollmentFamilyId } from './enrollment-family'
 import { captureDonation, donationOrder } from './paypal-doors'
+import { FAKE_RULES } from '../ports-fake'
+import { FOLLOW_UP_ROUTES } from '../follow-up'
+import type { Call } from '../routes'
+import { db } from './db'
+import { deleteUnusedEventType, renameEventTypeTo } from './roster-calendar-writes'
 
 const TENANT = 'tenant-a'
 type Statement = { text: string; values: unknown[] }
@@ -58,6 +63,37 @@ describe('the family tree, by id', () => {
   })
 })
 
+describe('the follow-up tracker, for a caller who is not a roster writer', () => {
+  const year = FOLLOW_UP_ROUTES.find(r => r.operationId === 'followUp.year')!
+  const ask = () => year.handle({
+    store: db, tenant: { id: TENANT }, params: { year: '2026' }, query: {}, body: null,
+    caller: { userId: 'u', email: 'parent@example.test', tenantId: TENANT, slug: 'school', active: [] },
+  } as unknown as Call)
+
+  test('a parent reads their own family only', async () => {
+    rowsFor = s => /from "persons"/.test(s.text) ? [['own-family']] : []
+    await ask()
+    const [who, ...reads] = ran
+    expect(who.values).toContain('parent@example.test')
+    expect(reads).toHaveLength(2)
+    for (const s of reads) expect(s.values).toEqual(expect.arrayContaining([TENANT, 'own-family']))
+  })
+  test('a caller with no family reads nothing', async () => {
+    expect(await ask()).toMatchObject({ body: { lastEnrolled: [], familyId: null, rows: [], familyIds: [] } })
+    expect(ran).toHaveLength(1)
+  })
+})
+
+describe('the school day and the holiday', () => {
+  test('neither is renamed or deleted', async () => {
+    for (const id of [FAKE_RULES.calendar.eventTypes.schoolDay, FAKE_RULES.calendar.eventTypes.holiday]) {
+      expect(await renameEventTypeTo(TENANT, id, 'Other')).toEqual({ error: 'School day and holiday cannot be renamed.' })
+      expect(await deleteUnusedEventType(TENANT, id)).toEqual({ error: 'School day and holiday cannot be deleted.' })
+    }
+    expect(writes()).toEqual([])
+  })
+})
+
 describe('a class, a rehearsal, an enrollment and a donation, by id', () => {
   test('every read and write names the tenant, and a donation of another tenant is not found', async () => {
     await removeTeacherFromClasses(TENANT, ['c'], 'p')
@@ -78,7 +114,22 @@ describe('a class, a rehearsal, an enrollment and a donation, by id', () => {
 
 describe('a person\'s address', () => {
   const person = (familyId: string | null) => (s: Statement) => /from "persons"/.test(s.text) ? [['a@example.test', 'mother', familyId]] : []
-  const nobody = { mayEdit: async () => false, mayRead: async () => false, isCaller: () => false }
+  const nobody = { mayEdit: async () => false, mayRead: async () => false, isCaller: () => false, editor: 'u' }
+  test('an address saved names the tenant in every statement, and its history names the editor', async () => {
+    const logged: unknown[][] = []
+    usePorts(fakePorts({
+      pool: pool as unknown as Ports['pool'],
+      records: { ...fakePorts().records, logChanges: async (...a: unknown[]) => { logged.push(a) } } as unknown as Ports['records'],
+    }))
+    rowsFor = s => /from "persons"/.test(s.text) ? [['a@example.test', 'mother', 'fam']]
+      : /select "mother_id", "father_id" from "roster_families"/.test(s.text) ? [['p', null]]
+      : /from "roster_families"/.test(s.text) ? [Array(20).fill(null)] : []
+    const writer = { ...nobody, mayEdit: async () => true, mayRead: async () => true }
+    expect(await updateFamilyAddressAct(TENANT, writer, { personId: 'p', addr1: '1 Main St' })).toEqual({ ok: true })
+    expect(writes()).toHaveLength(1)
+    for (const s of ran) expect(s.values).toContain(TENANT)
+    expect(logged).toEqual([['p', 'u', { 'family.addr1': [null, '1 Main St'] }]])
+  })
   test('a refused caller makes no family and moves nobody', async () => {
     rowsFor = person(null)
     expect(await updateFamilyAddressAct(TENANT, nobody, { personId: 'p' })).toEqual({ error: 'Forbidden' })

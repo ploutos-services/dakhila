@@ -2,8 +2,8 @@
 // these without holding the schema). The column `cash_enrollment_payments.character` is text; the schema re-exports
 // these for the layer's own writers.
 
-// The character of enrollment money. Every cash_enrollment_payments row hangs off an enrollment,
-// and money paid for an enrollment is tuition.
+// The character of enrollment money. Every cash_enrollment_payments row hangs off an enrollment;
+// it is tuition unless the booking says donation.
 export const PAYMENT_CHARACTER_TUITION = 'tuition'
 
 // THE CHARACTERS A BOOKING MAY CHOOSE — a list, not free text: what a booking offers is a closed

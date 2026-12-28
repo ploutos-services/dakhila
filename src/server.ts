@@ -7,7 +7,8 @@
 //                 a person — their door token exchanged for audience roster, the tenant in the path;
 //                 the host's public doors — no token, and the certificate header naming the host application of this API's own deployment:
 //                 the operations MARKED public-door, and no other. A certificate of another deployment is refused;
-//                 a run — that certificate and the run header (runs.ts): the operations whose `runs` name it.
+//                 a run — that certificate and the run header (runs.ts): the operations whose `runs` name it. The run
+//                 `proof` asks the proof application's certificate instead.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { chmodSync, rmSync } from 'node:fs'
 import { getTenantBySlug } from './lib/tenant'

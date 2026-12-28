@@ -12,7 +12,7 @@ vi.mock('./outward-act', () => ({ outwardAct: async (_s: unknown, run: () => Pro
 // Directory API; any network attempt here would throw and fail the test.
 
 describe('off-production gate', () => {
-  // A host whose environment is not production; every other port refuses, so a secret read or a Google call fails the test.
+  // A host whose environment is not production; the secrets and google ports refuse, so a secret read or a Google call fails the test.
   beforeEach(() => { usePorts(fakePorts()) })
 
   it('createGoogleAccount returns NotMade naming the address — no password, no Google call', async () => {

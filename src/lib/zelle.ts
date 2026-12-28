@@ -21,7 +21,7 @@ import { accountRow, bookEntry } from './ledger'
 import { roleMailbox } from './role-mailbox'
 import { ports } from '../ports'
 import { donationReceipt } from './donation-receipt'
-import { nameTokens, sameFirstAndLastName } from './name-tokens'
+import { namedAsPayer, sameFirstAndLastName } from './name-tokens'
 import { startOfDayIn } from './zoned'
 import { yearRules } from './year-context'
 
@@ -127,7 +127,7 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
     const windowStart = new Date(paymentTime.getTime() - ONE_HOUR_MS)
     const windowEnd   = new Date(paymentTime.getTime() + ONE_HOUR_MS)
 
-    type Candidate = { type: 'donation'; id: string; name: string } | { type: 'enrollment'; id: string; name: string }
+    type Candidate = { type: 'donation' | 'enrollment'; id: string; names: string[] }
     const candidates: Candidate[] = []
 
     // Pending donations created within ±1 hour of payment (one-shot payments, window is appropriate)
@@ -143,7 +143,7 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
       ))
 
     for (const d of donations) {
-      candidates.push({ type: 'donation', id: d.id, name: d.donorName })
+      candidates.push({ type: 'donation', id: d.id, names: [d.donorName] })
     }
 
     // All non-cancelled enrollments with an outstanding balance — no time window because
@@ -175,28 +175,14 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
         .from(persons)
         .where(inArray(persons.id, parentIds))
 
-      const familyName = parentRows.map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`).join(' ')
-      candidates.push({ type: 'enrollment', id: e.id, name: familyName })
+      candidates.push({ type: 'enrollment', id: e.id, names: parentRows.map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`) })
     }
 
-    if (candidates.length === 0) continue
-
-    // Step 3: token-based matching — always require a unique name match
-    const senderTokens = payment.senderName ? nameTokens(payment.senderName) : []
-    if (senderTokens.length === 0) continue
-
-    let match: Candidate | null = null
-
-    // Find a candidate uniquely identified by any single sender token
-    for (const token of senderTokens) {
-      const hits = candidates.filter(c => nameTokens(c.name).includes(token))
-      if (hits.length === 1) {
-        match = hits[0]
-        break
-      }
-    }
-
-    if (!match) continue
+    // Step 3: booked only when the payer has both the first and the last name of the donor or of a parent, and of one
+    // candidate alone. Anything less stays unmatched for the office.
+    const named = namedAsPayer(payment.senderName, candidates)
+    if (named.length !== 1) continue
+    const match = named[0]
 
     if (match.type === 'enrollment') {
       // Create the payment record — same as a manual Zelle match
