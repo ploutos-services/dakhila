@@ -55,11 +55,9 @@ async function saveEvaluationDraft(tenantId: string, classId: string, studentId:
         eq(rosterEvaluations.tenantId, tenantId),
       ))
   } else {
-    // Issue a record id first
-    const id = await birthId(db, 'evaluation', tenantId)
-
-    await db.insert(rosterEvaluations).values({
-      id,
+    // The record id and the row are born together.
+    await db.transaction(async tx => tx.insert(rosterEvaluations).values({
+      id: await birthId(tx, 'evaluation', tenantId),
       tenantId,
       classId,
       studentId,
@@ -69,7 +67,7 @@ async function saveEvaluationDraft(tenantId: string, classId: string, studentId:
       teacherCommentCode:  teacherCommentCode ?? null,
       internalNotes,
       submittedAt: null,
-    })
+    }))
   }
 }
 

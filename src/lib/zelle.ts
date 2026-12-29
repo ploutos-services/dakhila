@@ -18,6 +18,7 @@ import { getTenantBySlug } from './tenant'
 import { owedAndPaid } from './tuition-owed-store'
 import { maybeMarkEnrollmentPaid } from './enrollment-ops'
 import { birthId } from './registry-id'
+import { bookOnce, keepPayment, matchDonation, takePayment, UNMATCHED } from './take-payment'
 import { accountRow, bookEntry } from './ledger'
 import { roleMailbox } from './role-mailbox'
 import { ports } from '../ports'
@@ -53,8 +54,8 @@ export async function importZelleDeposits(tenantId: string, deposits: Deposit[])
       continue
     }
 
-    await db.transaction(async tx => tx.insert(incomingPayments).values({
-      id: await birthId(tx, 'incoming_payment', tenantId),
+    // Another run may have kept it since it was looked for: it is kept, and counted, once.
+    const kept = await db.transaction(tx => keepPayment(tx, {
       tenantId,
       source: 'zelle',
       amount: d.amount,
@@ -64,7 +65,7 @@ export async function importZelleDeposits(tenantId: string, deposits: Deposit[])
       receivedAtUtc: d.receivedAt,
       status: 'unmatched',
     }))
-    imported++
+    if (kept) imported++
   }
   return imported
 }
@@ -82,7 +83,9 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
       eq(incomingPayments.status, 'unmatched'),
     ))
 
+  // A payment another run or a person took meanwhile is in neither count.
   let matched = 0
+  let unmatched = 0
 
   for (const payment of unmatchedPayments) {
     // Step 1: match by reference ID against already-booked enrollment payments
@@ -98,10 +101,7 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
         .limit(1)
 
       if (existing.length > 0) {
-        await db.update(incomingPayments)
-          .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: existing[0].enrollmentId })
-          .where(eq(incomingPayments.id, payment.id))
-        matched++
+        if (await db.transaction(tx => takePayment(tx, tenantId, payment.id, { type: 'enrollment', id: existing[0].enrollmentId }, UNMATCHED))) matched++
         continue
       }
 
@@ -114,10 +114,7 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
         ))
         .limit(1)
       if (eventRow) {
-        await db.update(incomingPayments)
-          .set({ status: 'matched', matchedToType: 'event', matchedToId: eventRow.id })
-          .where(eq(incomingPayments.id, payment.id))
-        matched++
+        if (await db.transaction(tx => takePayment(tx, tenantId, payment.id, { type: 'event', id: eventRow.id }, UNMATCHED))) matched++
         continue
       }
     }
@@ -182,14 +179,16 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
     // Step 3: booked only when the payer has both the first and the last name of the donor or of a parent, and of one
     // candidate alone. Anything less stays unmatched for the office.
     const named = namedAsPayer(payment.senderName, candidates)
-    if (named.length !== 1) continue
+    if (named.length !== 1) { unmatched++; continue }
     const match = named[0]
 
     if (match.type === 'enrollment') {
       // Create the payment record — same as a manual Zelle match
       const zelleAccount = await accountRow(tenantId, 'zelle')
 
-      await db.transaction(async (tx) => {
+      const booked = await bookOnce(async (tx) => {
+        // The payment is taken first: two runs at once book it once.
+        if (!(await takePayment(tx, tenantId, payment.id, { type: 'enrollment', id: match.id }, UNMATCHED))) return false
         const txn = { id: await bookEntry(tx, {
           id: await birthId(tx, 'ledger_entry', tenantId),
           tenantId,
@@ -216,27 +215,24 @@ export async function matchZellePayments(tenantId: string, actor: Actor): Promis
           referenceId: payment.referenceId ?? null,
         })
 
-        await tx.update(incomingPayments)
-          .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: match!.id })
-          .where(eq(incomingPayments.id, payment.id))
+        return true
       })
+      if (!booked) continue
 
       await maybeMarkEnrollmentPaid(tenantId, match.id)
 
     } else {
-      await db.update(incomingPayments)
-        .set({ status: 'matched', matchedToType: 'donation', matchedToId: match.id })
-        .where(eq(incomingPayments.id, payment.id))
-      await db.update(rosterDonations)
-        .set({ status: 'received', paymentId: payment.id })
-        .where(eq(rosterDonations.id, match.id))
+      const gone = await matchDonation(tenantId, payment.id, match.id, UNMATCHED)
+      // The donation was received another way: the payment waits for the office.
+      if (gone === 'donation') unmatched++
+      if (gone) continue
       await sendDonationReceipt(tenantId, match.id, payment, actor)
     }
 
     matched++
   }
 
-  return { matched, unmatched: unmatchedPayments.length - matched }
+  return { matched, unmatched }
 }
 
 export type ZelleCheckResult =
@@ -332,13 +328,9 @@ export async function checkZelleForFamily(
 
   const zelleAccount = await accountRow(tenantId, 'zelle')
 
-  const booked = await db.transaction(async (tx) => {
+  const booked = await bookOnce(async (tx) => {
     // The payment is taken first, while it is still unmatched: two checks at once book it once.
-    const taken = await tx.update(incomingPayments)
-      .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: enrollmentId })
-      .where(and(eq(incomingPayments.id, payment.id), eq(incomingPayments.status, 'unmatched')))
-      .returning({ id: incomingPayments.id })
-    if (taken.length !== 1) return false
+    if (!(await takePayment(tx, tenantId, payment.id, { type: 'enrollment', id: enrollmentId }, UNMATCHED))) return false
 
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),

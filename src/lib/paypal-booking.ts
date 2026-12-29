@@ -14,10 +14,15 @@ import { birthId } from './registry-id'
 import { accountRow, bookEntry, setEntryReference } from './ledger'
 import { readOrderCapture, readPaypalTransactions, type PaypalTransaction } from './paypal'
 import { namedAsPayer } from './name-tokens'
+import { heldCaptures } from './paypal-captures'
+import { bookOnce, keepPayment, takePayment, UNMATCHED } from './take-payment'
 
 export async function importPaypalTransactions(tenantId: string, transactions: PaypalTransaction[]): Promise<number> {
   let imported = 0
+  // A payment taken at the school's own checkout is on the books under its capture already.
+  const held = await heldCaptures(tenantId, transactions.map(t => t.transactionId))
   for (const t of transactions) {
+    if (held.has(t.transactionId)) continue
     const existing = await db
       .select({ id: incomingPayments.id })
       .from(incomingPayments)
@@ -29,8 +34,8 @@ export async function importPaypalTransactions(tenantId: string, transactions: P
 
     if (existing.length > 0) continue
 
-    await db.transaction(async tx => tx.insert(incomingPayments).values({
-      id: await birthId(tx, 'incoming_payment', tenantId),
+    // Another run may have kept it since it was looked for: it is kept, and counted, once.
+    const kept = await db.transaction(tx => keepPayment(tx, {
       tenantId,
       source: 'paypal',
       amount: t.amount,
@@ -42,7 +47,7 @@ export async function importPaypalTransactions(tenantId: string, transactions: P
       receivedAtUtc: t.receivedAtUtc,
       status: 'unmatched',
     }))
-    imported++
+    if (kept) imported++
   }
   return imported
 }
@@ -57,9 +62,19 @@ export async function matchPaypalPayments(tenantId: string): Promise<{ matched: 
       eq(incomingPayments.status, 'unmatched'),
     ))
 
+  // A payment another run or a person took meanwhile is in neither count.
   let matched = 0
+  let unmatched = 0
+  const held = await heldCaptures(tenantId, unmatchedPayments.flatMap(p => p.referenceId ? [p.referenceId] : []))
 
   for (const payment of unmatchedPayments) {
+    // Money the books already hold is matched to what it paid for; nothing is booked again.
+    const paidFor = payment.referenceId ? held.get(payment.referenceId) : undefined
+    if (paidFor) {
+      if (await db.transaction(tx => takePayment(tx, tenantId, payment.id, paidFor, UNMATCHED))) matched++
+      continue
+    }
+
     let matchedEnrollmentId: string | null = null
 
     // Booked only when the payer has both the first and the last name of a parent, as Zelle's (zelle.ts). Anything less
@@ -112,12 +127,15 @@ export async function matchPaypalPayments(tenantId: string): Promise<{ matched: 
       }
     }
 
-    if (!matchedEnrollmentId) continue
+    if (!matchedEnrollmentId) { unmatched++; continue }
+    const enrollmentId = matchedEnrollmentId
 
     // Book the payment against the matched enrollment
     const paypalAccount = await accountRow(tenantId, 'paypal')
 
-    await db.transaction(async (tx) => {
+    const booked = await bookOnce(async (tx) => {
+      // The payment is taken first: two runs at once book it once.
+      if (!(await takePayment(tx, tenantId, payment.id, { type: 'enrollment', id: enrollmentId }, UNMATCHED))) return false
       const txn = { id: await bookEntry(tx, {
         id: await birthId(tx, 'ledger_entry', tenantId),
         tenantId,
@@ -132,7 +150,7 @@ export async function matchPaypalPayments(tenantId: string): Promise<{ matched: 
 
       await tx.insert(cashEnrollmentPayments).values({
         tenantId,
-        enrollmentId: matchedEnrollmentId!,
+        enrollmentId,
         transactionId: txn.id,
         amount: payment.amount,
         character: PAYMENT_CHARACTER_TUITION,
@@ -144,16 +162,15 @@ export async function matchPaypalPayments(tenantId: string): Promise<{ matched: 
         referenceId: payment.referenceId ?? null,
       })
 
-      await tx.update(incomingPayments)
-        .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: matchedEnrollmentId! })
-        .where(eq(incomingPayments.id, payment.id))
+      return true
     })
+    if (!booked) continue
 
-    await maybeMarkEnrollmentPaid(tenantId, matchedEnrollmentId)
+    await maybeMarkEnrollmentPaid(tenantId, enrollmentId)
     matched++
   }
 
-  return { matched, unmatched: unmatchedPayments.length - matched }
+  return { matched, unmatched }
 }
 
 // ---------------------------------------------------------------------------
@@ -238,7 +255,7 @@ export async function reconcilePaypalFees(tenantId: string): Promise<PaypalRecon
       continue
     }
 
-    await db.transaction(async (tx) => {
+    const filled = await bookOnce(async (tx) => {
       await tx.update(cashEnrollmentPayments)
         .set({
           ...(setFee ? { processingFee: fee } : {}),
@@ -251,7 +268,12 @@ export async function reconcilePaypalFees(tenantId: string): Promise<PaypalRecon
       if (setId && row.transactionId) {
         await setEntryReference(tx, tenantId, row.transactionId, captureId)
       }
+      return true
     })
+    if (!filled) {
+      result.unresolved.push({ paymentId: row.id, paidAt: row.paidAt, amount: String(row.amount), why: `another payment already holds capture ${captureId}` })
+      continue
+    }
 
     if (setFee) result.feesFilled++
     if (setId) result.idsFilled++

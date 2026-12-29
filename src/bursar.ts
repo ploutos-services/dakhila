@@ -16,6 +16,7 @@ import { refundablePayments, settlePendingRefunds, refundPayment, refundPressRef
 import { disputesKept, noticesKept } from './lib/paypal-notices'
 import { readPaypalTransactions } from './lib/paypal'
 import { reconcilePaypalFees, importPaypalTransactions, matchPaypalPayments } from './lib/paypal-booking'
+import { fillMissingCaptures } from './lib/paypal-captures'
 import { readZelleDeposits, importZelleDeposits, matchZellePayments } from './lib/zelle'
 import { unbookedZelleRows, recordLedgerMovement } from './lib/zelle-book'
 import { donationsWithPayments } from './lib/donations'
@@ -162,6 +163,11 @@ export const BURSAR_ROUTES: Route[] = [
     summary: "One batch of the PayPal run: read PayPal's transactions since a day, import them, match what can be matched.",
     ...write, request: S.obj({ since: S.date }), response: counts,
     handle: async c => {
+      // PayPal's report names captures: a stored payment without its own would come back as new money.
+      const missing = await fillMissingCaptures(c.tenant.id)
+      if (missing.length > 0) {
+        return refused(`Nothing was imported: ${missing.length} PayPal payment(s) on the books have no capture id, so the import could book them again. ${missing.map(m => `${m.kind} ${m.id}: ${m.why}`).join('; ')}.`)
+      }
       const transactions = await readPaypalTransactions(field.str(c.body, 'since'))
       const imported = await importPaypalTransactions(c.tenant.id, transactions)
       return ok({ imported, ...await matchPaypalPayments(c.tenant.id) })

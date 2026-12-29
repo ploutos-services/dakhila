@@ -1,4 +1,5 @@
 import { db } from './db'
+import type { RELATIONSHIP_STATUSES } from '../value-lists'
 import { persons, personRelationships } from '../tables'
 import { birthId } from './registry-id'
 import { eq, and, isNull, or, sql } from 'drizzle-orm'
@@ -150,9 +151,11 @@ export type GenealogyPersonFields = Omit<typeof persons.$inferInsert, 'id' | 'te
 
 /** A new person with its record id, answering the id. */
 export async function createGenealogyPerson(tenantId: string, fields: GenealogyPersonFields): Promise<string> {
-  const id = await birthId(db, 'person', tenantId)
-  await db.insert(persons).values({ id, tenantId, ...fields })
-  return id
+  return db.transaction(async tx => {
+    const id = await birthId(tx, 'person', tenantId)
+    await tx.insert(persons).values({ id, tenantId, ...fields })
+    return id
+  })
 }
 
 /** An active relationship from A to B ('parent-child' or 'spouse'). */
@@ -185,7 +188,7 @@ export async function relationshipPeople(tenantId: string, relationshipId: strin
 }
 
 /** End a relationship with a status and year. */
-export async function endRelationshipRow(tenantId: string, relationshipId: string, status: string, endYear: number | null): Promise<void> {
+export async function endRelationshipRow(tenantId: string, relationshipId: string, status: typeof RELATIONSHIP_STATUSES[number], endYear: number | null): Promise<void> {
   await db.update(personRelationships).set({ status, endYear })
     .where(and(eq(personRelationships.id, relationshipId), eq(personRelationships.tenantId, tenantId)))
 }

@@ -2,6 +2,7 @@
 // these operations (lib/genealogy.ts). Who may: a genealogy writer, or a person recorded in the tree (found by the
 // address the caller signed in with), who changes only their direct family. The checks run in a fixed order, so a
 // refusal always carries the same words.
+import { GENDERS, RELATIONSHIP_STATUSES } from './value-lists'
 import { may } from './access'
 import type { PersonCall, Route } from './routes'
 import { field, ok, refused, S } from './op'
@@ -34,7 +35,7 @@ function personFields(b: unknown): GenealogyPersonFields {
   const s = (k: string) => field.strOrNull(b, k)
   const n = (k: string) => field.numOrNull(b, k)
   return {
-    firstName: field.str(b, 'firstName'), lastName: s('lastName'), gender: s('gender'), birthYear: n('birthYear'),
+    firstName: field.str(b, 'firstName'), lastName: s('lastName'), gender: field.oneOfOrNull(b, 'gender', GENDERS), birthYear: n('birthYear'),
     birthDate: s('birthDate'), deathYear: n('deathYear'), deathDate: s('deathDate'), notes: s('notes'), email: s('email'),
     phone: s('phone'), city: s('city'), country: s('country'), websiteUrl: s('websiteUrl'), facebookUrl: s('facebookUrl'),
     instagramUrl: s('instagramUrl'), linkedinUrl: s('linkedinUrl'),
@@ -172,8 +173,8 @@ export const GENEALOGY_ROUTES: Route[] = [
       const rel = await relationshipPeople(c.tenant.id, c.params.id)
       if (!rel) return refused('Relationship not found.')
       if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, rel.personAId, rel.personBId))) return refused('Forbidden.')
-      const status = field.str(c.body, 'status')
-      if (!['divorced', 'separated', 'widowed'].includes(status)) return refused('Invalid status.')
+      const status = RELATIONSHIP_STATUSES.find(s => s !== 'active' && s === field.str(c.body, 'status'))
+      if (!status) return refused('Invalid status.')
       await endRelationshipRow(c.tenant.id, c.params.id, status, field.numOrNull(c.body, 'endYear'))
       return ok({ success: true })
     },

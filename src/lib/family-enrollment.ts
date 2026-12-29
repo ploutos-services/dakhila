@@ -1,4 +1,5 @@
 import { db } from './db'
+import type { ENROLLMENT_STATUSES } from '../value-lists'
 import { now as hostNow } from './host'
 import { familyEnrollments, familyEnrollmentStudents, rosterEnrollments, rosterAvailableClasses } from '../tables'
 import { eq, and, inArray, isNull, isNotNull, sql } from 'drizzle-orm'
@@ -66,7 +67,7 @@ export async function countEnrolledStudents(enrollmentIds: string[]): Promise<Ma
   return new Map(rows.map(r => [r.enrollmentId, r.count]))
 }
 
-export async function setEnrollmentStatus(tenantId: string, enrollmentId: string, status: string): Promise<void> {
+export async function setEnrollmentStatus(tenantId: string, enrollmentId: string, status: typeof ENROLLMENT_STATUSES[number]): Promise<void> {
   await db.update(familyEnrollments)
     .set({ status })
     .where(and(

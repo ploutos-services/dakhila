@@ -18,10 +18,15 @@ import {
   index,
   jsonb,
   date,
+  check,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
 import { hostTables } from './host-tables'
+import {
+  oneOf, referenced, TEACHER_KINDS, TEXT_DIRECTIONS, TEXT_KINDS, TEXT_OPT_OUTS, GENDERS, FAMILY_ROLES, RELATIONSHIP_STATUSES, ENROLLMENT_STATUSES, PAYMENT_METHODS, REFERENCED_METHODS,
+  EVENT_PAYMENT_STATUSES, INCOMING_STATUSES, PAID_FOR, DONATION_STATUSES,
+} from './value-lists'
 
 // Each parent's own consent to the school's text messages, for their own number. A live consent has
 // optedOutAt null; rows are never deleted — they are the proof the carriers ask for.
@@ -54,16 +59,16 @@ export const smsOptOuts = pgTable('sms_opt_outs', {
 export const smsMessages = pgTable('sms_messages', {
   id: uuid('id').primaryKey().defaultRandom(),
   tenantId: uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
-  direction: text('direction').notNull().$type<'in' | 'out'>(),
+  direction: text('direction', { enum: TEXT_DIRECTIONS }).notNull(),
   messageSid: text('message_sid').notNull(),
   fromNumber: text('from_number').notNull(),
   toNumber: text('to_number').notNull(),
   intendedTo: text('intended_to'),
   body: text('body').notNull(),
   numMedia: integer('num_media').notNull().default(0),
-  optOutType: text('opt_out_type').$type<'STOP' | 'START' | 'HELP'>(),
+  optOutType: text('opt_out_type', { enum: TEXT_OPT_OUTS }),
   personId: uuid('person_id').references(() => persons.id),
-  kind: text('kind').$type<'new' | 'auto'>(),
+  kind: text('kind', { enum: TEXT_KINDS }),
   shown: boolean('shown').notNull().default(false),   // decided when written; never changes
   // The school's read mark on an incoming shown text: who handled it and when; never unset.
   readAt: timestamp('read_at', { withTimezone: true }),
@@ -78,6 +83,9 @@ export const smsMessages = pgTable('sms_messages', {
   uniqueIndex('sms_messages_sid_uniq').on(t.messageSid),
   index('sms_messages_from_idx').on(t.tenantId, t.fromNumber, t.createdAt),
   index('sms_messages_person_idx').on(t.tenantId, t.personId, t.createdAt),
+  oneOf('sms_messages', t.direction, TEXT_DIRECTIONS, 'sms_messages_direction_check'),
+  oneOf('sms_messages', t.optOutType, TEXT_OPT_OUTS, 'sms_messages_opt_out_type_check'),
+  oneOf('sms_messages', t.kind, TEXT_KINDS, 'sms_messages_kind_check'),
 ])
 
 export const persons = pgTable('persons', {
@@ -86,7 +94,7 @@ export const persons = pgTable('persons', {
   firstName: text('first_name').notNull(),
   lastName: text('last_name'),
   middleName: text('middle_name'),
-  gender: text('gender'),           // 'male' | 'female' | 'unknown' | 'boy' | 'girl'
+  gender: text('gender', { enum: GENDERS }),
   birthYear: integer('birth_year'),
   birthDate: date('birth_date'),
   // Rank within a sibling set, smaller = elder. Sparse and optional: it serves where
@@ -104,7 +112,7 @@ export const persons = pgTable('persons', {
   // Read by the Classroom code and by the reads that ask whose an address is (address-identity.ts, intake-person.ts,
   // host-reads.ts, dashboard.ts); excluded from de-identified payloads.
   classroomEmail: text('classroom_email'),
-  role: text('role'),               // 'mother' | 'father' | 'boy' | 'girl'
+  role: text('role', { enum: FAMILY_ROLES }),
   firstGradeYear: integer('first_grade_year'),
   preferredLanguage: text('preferred_language'),
   guardian: integer('guardian'),              // 0=own email, 1=mother, 2=father
@@ -138,6 +146,8 @@ export const persons = pgTable('persons', {
   // One phone number, one person — the last ten digits, any formatting: the US phone shape the roster stores.
   uniqueIndex('persons_tenant_phone_unique').on(table.tenantId, sql`right(regexp_replace(${table.phone}, '\\D', '', 'g'), 10)`)
     .where(sql`${table.phone} IS NOT NULL AND ${table.deletedAt} IS NULL AND regexp_replace(${table.phone}, '\\D', '', 'g') <> ''`),
+  oneOf('persons', table.gender, GENDERS),
+  oneOf('persons', table.role, FAMILY_ROLES),
 ])
 
 export const personRelationships = pgTable('person_relationships', {
@@ -146,10 +156,10 @@ export const personRelationships = pgTable('person_relationships', {
   personAId: uuid('person_a_id').notNull().references(() => persons.id),
   personBId: uuid('person_b_id').notNull().references(() => persons.id),
   type: text('type').notNull(),     // 'parent-child' | 'spouse'
-  status: text('status').notNull().default('active'), // 'active' | 'divorced' | 'separated' | 'widowed'
+  status: text('status', { enum: RELATIONSHIP_STATUSES }).notNull().default('active'),
   endYear: integer('end_year'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [oneOf('person_relationships', t.status, RELATIONSHIP_STATUSES)])
 
 export const rosterFamilies = pgTable('roster_families', {
   id: uuid('id').primaryKey().references(() => hostTables().registry.id),
@@ -218,9 +228,9 @@ export const rosterTeachers = pgTable('roster_teachers', {
   classId:  uuid('class_id').notNull().references(() => rosterAvailableClasses.id),
   personId: uuid('person_id').notNull().references(() => persons.id),
   // lead | regular | backup — a label for the principal; no permission reads it.
-  typeOfTeacher: text('type_of_teacher', { enum: ['lead', 'regular', 'backup'] }).notNull().default('regular'),
+  typeOfTeacher: text('type_of_teacher', { enum: TEACHER_KINDS }).notNull().default('regular'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [oneOf('roster_teachers', t.typeOfTeacher, TEACHER_KINDS, 'roster_teachers_type_of_teacher_check')])
 
 // Teacher vacation mark — a teacher marks a school day they are not available
 // to teach; the principal sees the marks. Discrete school days only, never
@@ -333,10 +343,10 @@ export const familyEnrollments = pgTable('family_enrollments', {
   tenantId:  uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
   familyId:  uuid('family_id').notNull().references(() => rosterFamilies.id),
   year:      integer('year').notNull(),
-  status:    text('status').notNull().default('pending'), // 'pending' | 'enrolled' | 'cancelled' | 'opted_out'
+  status:    text('status', { enum: ENROLLMENT_STATUSES }).notNull().default('pending'),
   fee:       numeric('fee', { precision: 10, scale: 2 }),  // neither written nor read: what an enrollment owes is tuition-owed.ts
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [unique().on(t.tenantId, t.familyId, t.year)])
+}, (t) => [unique().on(t.tenantId, t.familyId, t.year), oneOf('family_enrollments', t.status, ENROLLMENT_STATUSES)])
 
 // Students selected for this enrollment (subset of the family's students)
 export const familyEnrollmentStudents = pgTable('family_enrollment_students', {
@@ -362,8 +372,8 @@ export const cashEnrollmentPayments = pgTable('cash_enrollment_payments', {
   // Stated by the booking path, never derived: whoever books something says what it is for.
   // Open attribute on purpose (not an enum, no catalog FK): the set of characters may grow.
   character:      text('character').notNull().default(PAYMENT_CHARACTER_TUITION),
-  method:         text('method').notNull(), // 'paypal' | 'zelle'
-  paypalOrderId:  text('paypal_order_id'),  // PayPal order ID for audit trail; null for manual PayPal
+  method:         text('method', { enum: PAYMENT_METHODS }).notNull(),
+  paypalOrderId: text('paypal_order_id'),  // PayPal order ID for audit trail; null for manual PayPal
   // The ledger's movement id for this receipt, as the ledger hands it back.
   // Same shape and same purpose as paypalOrderId: the audit trail on the other side. The ledger
   // also records the confirmation against the movement, so both ends hold the link; this column
@@ -378,8 +388,19 @@ export const cashEnrollmentPayments = pgTable('cash_enrollment_payments', {
   surcharge:      numeric('surcharge', { precision: 10, scale: 2 }),
   paidAt:         date('paid_at'),
   referenceId:    text('reference_id'),
+  // Made when the form was opened: the same form sent twice carries the same key.
+  requestKey:     uuid('request_key'),
   createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  oneOf('cash_enrollment_payments', t.method, PAYMENT_METHODS),
+  // Money that came with a reference of its own is booked once. A cheque's number is not one, and a refund is negative
+  // and cites the payment it returns.
+  uniqueIndex('cash_enrollment_payments_reference_once').on(t.tenantId, t.method, t.referenceId)
+    .where(sql`${referenced(t.method)} AND ${t.referenceId} IS NOT NULL AND ${t.amount} > 0`),
+  uniqueIndex('cash_enrollment_payments_order_once').on(t.tenantId, t.paypalOrderId)
+    .where(sql`${t.paypalOrderId} IS NOT NULL AND ${t.amount} > 0`),
+  uniqueIndex('cash_enrollment_payments_request_once').on(t.tenantId, t.requestKey).where(sql`${t.requestKey} IS NOT NULL`),
+])
 
 export const rosterRoles = pgTable('roster_roles', {
   id:          uuid('id').primaryKey().references(() => hostTables().registry.id),
@@ -404,20 +425,28 @@ export const rosterTrustees = pgTable('roster_trustees', {
 export const incomingPayments = pgTable('incoming_payments', {
   id:            uuid('id').primaryKey().references(() => hostTables().registry.id),
   tenantId:      uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
-  source:        text('source').notNull(),
-  amount:        numeric('amount', { precision: 10, scale: 2 }).notNull(),
+  source:        text('source', { enum: REFERENCED_METHODS }).notNull(),
+  amount:       numeric('amount', { precision: 10, scale: 2 }).notNull(),
   processingFee: numeric('processing_fee', { precision: 10, scale: 2 }), // what the source charged; null = it did not say
   senderName:    text('sender_name'),
   senderEmail:   text('sender_email'),
   referenceId:   text('reference_id'),
   receivedAt:    date('received_at').notNull(),
   receivedAtUtc: timestamp('received_at_utc', { withTimezone: true }),
-  status:        text('status').notNull().default('unmatched'),
-  matchedToType: text('matched_to_type'),
+  status:        text('status', { enum: INCOMING_STATUSES }).notNull().default('unmatched'),
+  matchedToType: text('matched_to_type', { enum: PAID_FOR }),
   matchedToId:   uuid('matched_to_id'),
   notes:         text('notes'),
   createdAt:     timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  oneOf('incoming_payments', t.source, REFERENCED_METHODS),
+  oneOf('incoming_payments', t.status, INCOMING_STATUSES),
+  oneOf('incoming_payments', t.matchedToType, PAID_FOR),
+  check('incoming_payments_amount_positive', sql`${t.amount} > 0`),
+  // What it paid for is named whole or not at all.
+  check('incoming_payments_matched_whole', sql`(${t.matchedToType} IS NULL) = (${t.matchedToId} IS NULL)`),
+  uniqueIndex('incoming_payments_reference_once').on(t.tenantId, t.source, t.referenceId).where(sql`${t.referenceId} IS NOT NULL`),
+])
 
 export const rosterDonations = pgTable('roster_donations', {
   id:             uuid('id').primaryKey().defaultRandom(),
@@ -426,7 +455,7 @@ export const rosterDonations = pgTable('roster_donations', {
   donorEmail:     text('donor_email').notNull(),
   amountIntended: numeric('amount_intended', { precision: 10, scale: 2 }),
   message:        text('message'),
-  status:         text('status').notNull().default('pending'),
+  status:         text('status', { enum: DONATION_STATUSES }).notNull().default('pending'),
   // The PayPal order created FOR THIS donation. Both
   // ids are caller-supplied on the open capture door, and unpaired,
   // capturing order A while citing donation B would mark B received and mail B's
@@ -438,7 +467,10 @@ export const rosterDonations = pgTable('roster_donations', {
   captureId:      text('capture_id'),
   receiptSentAt:  timestamp('receipt_sent_at', { withTimezone: true }),
   createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  oneOf('roster_donations', t.status, DONATION_STATUSES),
+  uniqueIndex('roster_donations_payment_once').on(t.paymentId).where(sql`${t.paymentId} IS NOT NULL`),
+])
 
 // A task; one with no parent is a list. `position` is its number among its siblings.
 export const volunteerTasks = pgTable('volunteer_tasks', {
@@ -494,23 +526,32 @@ export const eventPayments = pgTable('event_payments', {
   id:            uuid('id').primaryKey().defaultRandom(),
   tenantId:      uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
   eventId:       uuid('event_id').notNull().references(() => events.id),
-  familyId:      uuid('family_id').notNull(),
-  userId:        uuid('user_id').references(() => hostTables().users.id, { onDelete: 'set null' }),
+  familyId:      uuid('family_id').notNull().references(() => rosterFamilies.id),
+  userId:       uuid('user_id').references(() => hostTables().users.id, { onDelete: 'set null' }),
   amount:        numeric('amount', { precision: 10, scale: 2 }).notNull(),
   surcharge:     numeric('surcharge', { precision: 10, scale: 2 }),
   processingFee: numeric('processing_fee', { precision: 10, scale: 2 }),
   paypalOrderId: text('paypal_order_id'),
   captureId:     text('capture_id'),
   transactionId: uuid('transaction_id').references(() => hostTables().ledgerEntries.id),
-  status:        text('status').notNull().default('pending'), // 'pending' | 'paid'
+  status:        text('status', { enum: EVENT_PAYMENT_STATUSES }).notNull().default('pending'),
   createdAt:     timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   paidAt:        timestamp('paid_at', { withTimezone: true }),
   // How the money came: 'paypal' (the card, or a PayPal payment a person matched) | 'zelle'; the source's
   // reference; and the movement the ledger booked for a Zelle one.
-  method:          text('method').notNull().default('paypal'),
+  method:          text('method', { enum: REFERENCED_METHODS }).notNull().default('paypal'),
   referenceId:     text('reference_id'),
   ledgerMovementId: integer('ledger_movement_id'),
-})
+  // Made when the form was opened: the same form sent twice carries the same key.
+  requestKey:      uuid('request_key'),
+}, t => [
+  oneOf('event_payments', t.status, EVENT_PAYMENT_STATUSES),
+  oneOf('event_payments', t.method, REFERENCED_METHODS),
+  check('event_payments_amount_positive', sql`${t.amount} > 0`),
+  uniqueIndex('event_payments_reference_once').on(t.tenantId, t.method, t.referenceId)
+    .where(sql`${referenced(t.method)} AND ${t.referenceId} IS NOT NULL`),
+  uniqueIndex('event_payments_request_once').on(t.tenantId, t.requestKey).where(sql`${t.requestKey} IS NOT NULL`),
+])
 
 // A REFUND OF A CAPTURED PAYPAL PAYMENT, as PayPal answered it. The
 // payment row is never changed: the money came in, and the refund is a second fact. `refund_id` is unique, so a
@@ -518,7 +559,7 @@ export const eventPayments = pgTable('event_payments', {
 export const paypalRefunds = pgTable('paypal_refunds', {
   id:            uuid('id').primaryKey().defaultRandom(),
   tenantId:      uuid('tenant_id').notNull().references(() => hostTables().tenants.id, { onDelete: 'cascade' }),
-  paymentKind:   text('payment_kind').notNull(), // 'enrollment' | 'event' | 'donation'
+  paymentKind:   text('payment_kind', { enum: PAID_FOR }).notNull(),
   paymentId:     uuid('payment_id').notNull(),   // the row refunded, in the table its kind names
   captureId:     text('capture_id').notNull(),
   refundId:      text('refund_id').notNull(),
@@ -530,7 +571,7 @@ export const paypalRefunds = pgTable('paypal_refunds', {
   createdAt:     timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   // 'refund', or 'reversal' — a chargeback PayPal settled against the seller.
   refundKind:    text('refund_kind').notNull().default('refund'),
-}, (t) => [uniqueIndex('paypal_refunds_refund_id').on(t.refundId), index('paypal_refunds_capture').on(t.tenantId, t.captureId)])
+}, (t) => [uniqueIndex('paypal_refunds_refund_id').on(t.refundId), index('paypal_refunds_capture').on(t.tenantId, t.captureId), oneOf('paypal_refunds', t.paymentKind, PAID_FOR)])
 
 // EVERY VERIFIED PAYPAL NOTICE, kept once after it is handled.
 // `event_id` is PayPal's and unique, so a resent notice finds its row and books nothing. `outcome` is what was done.

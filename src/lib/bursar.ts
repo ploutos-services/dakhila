@@ -20,6 +20,8 @@ import { tenantRules } from './rules-context'
 import { byCode } from './zoned'
 import { moneyIn, moneyRules } from './fees'
 import { schoolWord } from './school-words'
+import { randomUUID } from 'node:crypto'
+import { bookOnce, matchDonation, retakePayment, takePayment, WAITING_ON_A_PERSON, type Tx } from './take-payment'
 
 /** A Zelle receipt the roster holds that the ledger has not booked — what the booking button will send.
  *  Shown BEFORE the press, because "what is not booked" is a question with an answer at rest and
@@ -105,35 +107,13 @@ export async function ignoreIncomingPayment(tenantId: string, paymentId: string)
     .where(and(eq(incomingPayments.id, paymentId), eq(incomingPayments.tenantId, tenantId)))
 }
 
-const MATCHED_MEANWHILE = 'This payment was matched meanwhile; nothing was booked.'
-
-/** Take a payment still waiting on a person, inside the transaction that books it: false when another match has it. */
-async function takePayment(tx: Tx, tenantId: string, paymentId: string, matchedToType: string, matchedToId: string): Promise<boolean> {
-  const taken = await tx.update(incomingPayments)
-    .set({ status: 'matched', matchedToType, matchedToId })
-    .where(and(
-      eq(incomingPayments.id, paymentId), eq(incomingPayments.tenantId, tenantId),
-      inArray(incomingPayments.status, WAITING_ON_A_PERSON),
-    ))
-    .returning({ id: incomingPayments.id })
-  return taken.length === 1
-}
+const MATCHED_MEANWHILE = 'This payment is already recorded; nothing was booked.'
 
 /** Match an incoming payment to a pending donation: the payment matched, the donation received. Either both or neither. */
 export async function matchPaymentToDonation(tenantId: string, paymentId: string, donationId: string): Promise<{ error: string } | { success: true }> {
-  try {
-    await db.transaction(async tx => {
-      if (!(await takePayment(tx, tenantId, paymentId, 'donation', donationId))) throw new Refused('This payment is no longer waiting to be matched.')
-      const received = await tx.update(rosterDonations)
-        .set({ status: 'received', paymentId })
-        .where(and(eq(rosterDonations.id, donationId), eq(rosterDonations.tenantId, tenantId), eq(rosterDonations.status, 'pending')))
-        .returning({ id: rosterDonations.id })
-      if (received.length !== 1) throw new Refused('This donation is no longer waiting for a payment.')
-    })
-  } catch (e) {
-    if (e instanceof Refused) return { error: e.message }
-    throw e
-  }
+  const gone = await matchDonation(tenantId, paymentId, donationId, WAITING_ON_A_PERSON)
+  if (gone === 'payment') return { error: 'This payment is no longer waiting to be matched.' }
+  if (gone === 'donation') return { error: 'This donation is no longer waiting for a payment.' }
   return { success: true }
 }
 
@@ -160,9 +140,9 @@ export async function matchPaymentToEnrollment(tenantId: string, userId: string,
   const method = payment.source === 'paypal' ? 'paypal' : 'zelle'
   const account = await accountRow(tenantId, method)
 
-  const booked = await db.transaction(async (tx) => {
+  const booked = await bookOnce(async (tx) => {
     // The payment is taken first: two presses at once book it once.
-    if (!(await takePayment(tx, tenantId, paymentId, 'enrollment', enrollmentId))) return false
+    if (!(await takePayment(tx, tenantId, paymentId, { type: 'enrollment', id: enrollmentId }, WAITING_ON_A_PERSON))) return false
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId: tenantId,
@@ -393,9 +373,6 @@ export async function getEnrollmentsForMatching(tenantId: string): Promise<Enrol
 // Nothing matches an event on its own: the automatic matchers (zelle.ts, paypal-booking.ts) read `unmatched` rows only and
 // book only what expects money from a family, and an event expects no amount.
 
-/** The incoming payment statuses a person may still match: unmatched, and held (a person's Undo). */
-export const WAITING_ON_A_PERSON = ['unmatched', 'held']
-
 /** Every event of the tenant with a last paying day, newest date first, past ones included (a payment can arrive after
  *  the day). */
 export async function getEventsForMatching(tenantId: string): Promise<{ id: string; title: string; date: string }[]> {
@@ -405,7 +382,6 @@ export async function getEventsForMatching(tenantId: string): Promise<{ id: stri
     .orderBy(desc(events.date))
 }
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
 type Incoming = typeof incomingPayments.$inferSelect
 
 /** Refuses an event or a family that is not this tenant's, or an event with no last paying day; null when both may be
@@ -421,11 +397,12 @@ async function eventAndFamilyRefusal(tenantId: string, eventId: string, familyId
 
 /** The two writes every event payment that did not come through the card makes, inside `tx`: the cash transaction in
  *  (on the tenant's account for `method`) and the paid event row. Shared by a bursar's match and a Zelle
- *  recorded on the family's card, so the two cannot drift apart. Answers the row's id. */
-async function bookEventMoney(tx: Tx, tenantId: string, userId: string, v: {
+ *  recorded on the family's card, so the two cannot drift apart. `id` is the row's, made before, so that a payment
+ *  taken first can name it. */
+async function bookEventMoney(tx: Tx, tenantId: string, userId: string, id: string, v: {
   eventId: string; familyId: string; amount: string; method: 'paypal' | 'zelle'; receivedOn: string; receivedAtUtc: Date | null
-  referenceId: string | null; fee: string | null; notes: string; ledgerMovementId: number | null
-}): Promise<string> {
+  referenceId: string | null; fee: string | null; notes: string; ledgerMovementId: number | null; requestKey?: string | null
+}): Promise<void> {
   const account = await accountRow(tenantId, v.method)
   const tenant = { tz: (await tenantTimezone(tenantId)) ?? undefined }
   const txn = { id: await bookEntry(tx, {
@@ -440,8 +417,8 @@ async function bookEventMoney(tx: Tx, tenantId: string, userId: string, v: {
     notes: v.notes,
     recordedBy: userId,
   }) }
-  const [row] = await tx.insert(eventPayments).values({
-    tenantId, eventId: v.eventId, familyId: v.familyId, userId,
+  await tx.insert(eventPayments).values({
+    id, tenantId, eventId: v.eventId, familyId: v.familyId, userId,
     amount: v.amount,
     // The source's fee as stated; no surcharge, no PayPal order, no capture id — so the refund list
     // (paypal-refunds.ts) never offers it as money captured through the checkout.
@@ -453,41 +430,29 @@ async function bookEventMoney(tx: Tx, tenantId: string, userId: string, v: {
     method: v.method,
     referenceId: v.referenceId,
     ledgerMovementId: v.ledgerMovementId,
-  }).returning({ id: eventPayments.id })
-  return row.id
+    requestKey: v.requestKey ?? null,
+  })
 }
 
-/** Book an incoming payment to an event and a family inside `tx`: the cash transaction (the received day), the paid
- *  event row, and the incoming row matched — the last `where` the status is still `from`, so a second press books
- *  nothing (the caller's transaction rolls back when this answers false). */
+/** Book a taken incoming payment to an event and a family inside `tx`: the cash transaction (the received day) and the
+ *  paid event row, under the id the payment was taken for. */
 async function bookIncomingToEvent(
-  tx: Tx, tenantId: string, userId: string, payment: Incoming, eventId: string, familyId: string,
-  from: { status: string[]; type: string | null }, ledgerMovementId: number | null,
-): Promise<boolean> {
+  tx: Tx, tenantId: string, userId: string, id: string, payment: Incoming, eventId: string, familyId: string, ledgerMovementId: number | null,
+): Promise<void> {
   const method = payment.source === 'paypal' ? 'paypal' : 'zelle'
-  const rowId = await bookEventMoney(tx, tenantId, userId, {
+  await bookEventMoney(tx, tenantId, userId, id, {
     eventId, familyId, amount: payment.amount, method, receivedOn: payment.receivedAt, receivedAtUtc: payment.receivedAtUtc ?? null,
     referenceId: payment.referenceId ?? null, fee: payment.processingFee,
     notes: `Matched to an event by hand from ${method} — ${payment.senderName ?? 'unknown sender'}`, ledgerMovementId,
   })
-  const touched = await tx.update(incomingPayments)
-    .set({ status: 'matched', matchedToType: 'event', matchedToId: rowId })
-    .where(and(
-      eq(incomingPayments.id, payment.id),
-      eq(incomingPayments.tenantId, tenantId),
-      inArray(incomingPayments.status, from.status),
-      from.type == null ? isNull(incomingPayments.matchedToType) : eq(incomingPayments.matchedToType, from.type),
-    ))
-    .returning({ id: incomingPayments.id })
-  return touched.length === 1
 }
 
 /** A Zelle a family sent for an event, recorded on the family's own card by a bursar.write holder.
  *  The family is the caller's, read from the session by the caller; the event must still take payments; a Zelle ID an
  *  event or enrollment payment of the tenant already holds is refused by name. Fee 0.00: Zelle charges none. */
 export async function recordZelleEventPayment(
-  tenantId: string, userId: string, familyId: string, eventId: string, amount: number, receivedOn: string, referenceId: string, notes: string | null,
-): Promise<{ error: string } | { id: string }> {
+  tenantId: string, userId: string, familyId: string, eventId: string, amount: number, receivedOn: string, referenceId: string, notes: string | null, requestKey: string | null,
+): Promise<{ error: string } | { id: string; alreadyRecorded?: true }> {
   if (!Number.isFinite(amount) || amount < EVENT_PAYMENT_MIN) return { error: `The smallest payment is ${moneyIn(moneyRules(await tenantRules(tenantId)), EVENT_PAYMENT_MIN)}.` }
   if (Math.round(amount * 100) !== amount * 100) return { error: 'An amount has at most two decimal places.' }
   const ref = referenceId.trim()
@@ -500,13 +465,23 @@ export async function recordZelleEventPayment(
     .where(and(eq(eventPayments.tenantId, tenantId), eq(eventPayments.referenceId, ref))).limit(1)
   const [heldByEnrollment] = await db.select({ id: cashEnrollmentPayments.id }).from(cashEnrollmentPayments)
     .where(and(eq(cashEnrollmentPayments.tenantId, tenantId), eq(cashEnrollmentPayments.referenceId, ref))).limit(1)
+  // The same form sent again: its payment is recorded, and says so.
+  if (requestKey) {
+    const [sent] = await db.select({ id: eventPayments.id }).from(eventPayments)
+      .where(and(eq(eventPayments.tenantId, tenantId), eq(eventPayments.requestKey, requestKey))).limit(1)
+    if (sent) return { id: sent.id, alreadyRecorded: true }
+  }
   if (heldByEvent || heldByEnrollment) return { error: `Zelle ID ${ref} is already recorded ${heldByEvent ? 'for an event' : 'for an enrollment'}; nothing was booked.` }
   const recordedOn = await schoolWord(tenantId, 'family-record-place')
-  const id = await db.transaction(tx => bookEventMoney(tx, tenantId, userId, {
-    eventId, familyId, amount: amount.toFixed(2), method: 'zelle', receivedOn, receivedAtUtc: null,
-    referenceId: ref, fee: '0.00', notes: notes?.trim() || `Zelle recorded on ${recordedOn}`, ledgerMovementId: null,
-  }))
-  return { id }
+  const id = randomUUID()
+  const booked = await bookOnce(async tx => {
+    await bookEventMoney(tx, tenantId, userId, id, {
+      eventId, familyId, amount: amount.toFixed(2), method: 'zelle', receivedOn, receivedAtUtc: null,
+    referenceId: ref, fee: '0.00', notes: notes?.trim() || `Zelle recorded on ${recordedOn}`, ledgerMovementId: null, requestKey,
+    })
+    return true
+  })
+  return booked ? { id } : { id, alreadyRecorded: true }
 }
 
 /** A cash transaction goes, then its record id — which the database refuses if anything else still names it
@@ -526,17 +501,13 @@ export async function matchPaymentToEvent(tenantId: string, userId: string, paym
   if (!WAITING_ON_A_PERSON.includes(payment.status)) return { error: `This payment is ${payment.status}, no longer waiting to be matched.` }
   const refusal = await eventAndFamilyRefusal(tenantId, eventId, familyId)
   if (refusal) return { error: refusal }
-  try {
-    await db.transaction(async tx => {
-      if (!(await bookIncomingToEvent(tx, tenantId, userId, payment, eventId, familyId, { status: WAITING_ON_A_PERSON, type: null }, null))) {
-        throw new Refused(MATCHED_MEANWHILE)
-      }
-    })
-  } catch (e) {
-    if (e instanceof Refused) return { error: e.message }
-    throw e
-  }
-  return { eventId }
+  const id = randomUUID()
+  const booked = await bookOnce(async tx => {
+    if (!(await takePayment(tx, tenantId, paymentId, { type: 'event', id }, WAITING_ON_A_PERSON))) return false
+    await bookIncomingToEvent(tx, tenantId, userId, id, payment, eventId, familyId, null)
+    return true
+  })
+  return booked ? { eventId } : { error: MATCHED_MEANWHILE }
 }
 
 /** "Move to event": a payment booked as tuition is moved by a person — that enrollment payment undone and the event
@@ -562,18 +533,16 @@ export async function movePaymentToEvent(tenantId: string, userId: string, payme
   if (booked.length !== 1) return { error: `The enrollment holds ${booked.length} payments with this reference; nothing was moved.` }
   const ep = booked[0]
   if (ep.paypalOrderId) return { error: `This enrollment payment was captured at the ${await schoolWord(tenantId, 'enrollment-page')}, not matched; nothing was moved.` }
-  try {
-    await db.transaction(async tx => {
-      await tx.delete(cashEnrollmentPayments).where(eq(cashEnrollmentPayments.id, ep.id))
-      if (ep.transactionId) await deleteCashTransaction(tx, tenantId, ep.transactionId)
-      if (!(await bookIncomingToEvent(tx, tenantId, userId, payment, eventId, familyId, { status: ['matched'], type: 'enrollment' }, ep.ledgerMovementId))) {
-        throw new Refused('This payment was changed meanwhile; nothing was moved.')
-      }
-    })
-  } catch (e) {
-    if (e instanceof Refused) return { error: e.message }
-    throw e
-  }
+  const id = randomUUID()
+  const from = { type: 'enrollment', id: payment.matchedToId } as const
+  const moved = await bookOnce(async tx => {
+    if (!(await retakePayment(tx, tenantId, paymentId, from, { type: 'event', id }))) return false
+    await tx.delete(cashEnrollmentPayments).where(eq(cashEnrollmentPayments.id, ep.id))
+    if (ep.transactionId) await deleteCashTransaction(tx, tenantId, ep.transactionId)
+    await bookIncomingToEvent(tx, tenantId, userId, id, payment, eventId, familyId, ep.ledgerMovementId)
+    return true
+  })
+  if (!moved) return { error: 'This payment was changed meanwhile; nothing was moved.' }
   return { eventId, enrollmentFamilyId: ep.familyId }
 }
 

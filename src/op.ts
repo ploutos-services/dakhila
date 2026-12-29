@@ -33,6 +33,22 @@ export const field = {
     if (typeof v !== 'string') throw new BodyRefused(`${k} must be a string or null`)
     return v
   },
+  uuidOrNull(b: unknown, k: string): string | null {
+    const v = field.strOrNull(b, k)
+    if (v !== null && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)) throw new BodyRefused(`${k} must be a uuid or null`)
+    return v
+  },
+  /** One of a list's values (value-lists.ts). */
+  oneOf<const L extends readonly string[]>(b: unknown, k: string, list: L): L[number] {
+    const v = bodyOf(b)[k]
+    if (typeof v !== 'string' || !list.includes(v)) throw new BodyRefused(`${k} must be one of ${list.join(', ')}`)
+    return v
+  },
+  /** One of a list's values, or null when nothing was chosen (a form sends '' for that). */
+  oneOfOrNull<const L extends readonly string[]>(b: unknown, k: string, list: L): L[number] | null {
+    const v = bodyOf(b)[k]
+    return v === null || v === undefined || v === '' ? null : field.oneOf(b, k, list)
+  },
   num(b: unknown, k: string): number {
     const v = bodyOf(b)[k]
     if (typeof v !== 'number' || !Number.isFinite(v)) throw new BodyRefused(`${k} must be a number`)

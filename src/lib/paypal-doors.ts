@@ -22,6 +22,7 @@ import { platformEmail } from './email-template'
 import { catalogValue } from './message-catalog'
 import { roleMailbox } from './role-mailbox'
 import { hostPage, now } from './host'
+import { bookOnce, keepPayment, takePayment, WAITING_ON_A_PERSON, type Tx } from './take-payment'
 import { todayOf } from './year-context'
 import { donationReceipt } from './donation-receipt'
 
@@ -67,7 +68,11 @@ export async function captureEnrollmentOrder(
 
   const today = await todayOf(tenantId)
   // Tuition is what the family owed, A (`amount`); the cash transaction is the money that arrived, G.
-  await store.transaction(async (tx) => {
+  const booked = await bookOnce(async (tx) => {
+    // A capture the books already hold is not booked again.
+    const [already] = await tx.select({ id: cashEnrollmentPayments.id }).from(cashEnrollmentPayments)
+      .where(and(eq(cashEnrollmentPayments.tenantId, tenantId), eq(cashEnrollmentPayments.method, 'paypal'), eq(cashEnrollmentPayments.referenceId, captureId))).limit(1)
+    if (already) return false
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId,
@@ -97,10 +102,11 @@ export async function captureEnrollmentOrder(
       paidAt: today,
       referenceId: captureId,
     })
+    return true
   })
 
   await maybeMarkEnrollmentPaid(tenantId, enrollmentId)
-  return answer(200, { success: true, amount, charged: capturedAmount, processingFee })
+  return answer(200, { success: true, amount, charged: capturedAmount, processingFee, ...(booked ? {} : { alreadyRecorded: true }) })
 }
 
 // ── event-create-order: a family pays for an event ───────────────────────────────────
@@ -126,8 +132,8 @@ export async function captureEventOrder(tenantId: string, familyId: string, user
   const settled = await settleApprovedOrder(tenantId, orderId, acceptedTotal, actor)
   if (settled.kind === 'quote') return answer(200, { quote: true, amount: settled.amount, fee: settled.fee, total: settled.total })
   if (settled.kind === 'refused') return answer(409, { error: settled.error })
-  await bookEventPayment(tenantId, payment.id, userId, settled)
-  return answer(200, { success: true, amount: settled.amount, charged: settled.charged, processingFee: settled.processingFee })
+  const booked = await bookEventPayment(tenantId, payment.id, userId, settled)
+  return answer(200, { success: true, amount: settled.amount, charged: settled.charged, processingFee: settled.processingFee, ...(booked ? {} : { alreadyRecorded: true }) })
 }
 
 // ── donate: a pending donation record (from any donation form) ─────────────────────────────────────────────────────────
@@ -185,25 +191,35 @@ export async function captureDonation(tenantId: string, donationId: string, orde
   const { capturedAmount, captureId } = await captureOrder(tenantId, orderId, actor)
   const today = await todayOf(tenantId)
 
-  // Record as incoming payment, matched immediately
-  const [payment] = await store.transaction(async tx => tx.insert(incomingPayments).values({
-    id:            await birthId(tx, 'incoming_payment', tenantId),
-    tenantId,
-    source:        'paypal',
-    amount:        capturedAmount,
-    senderName:    donation.donorName,
-    senderEmail:   donation.donorEmail,
-    referenceId:   orderId,
-    receivedAt:    today,
-    status:        'matched',
-    matchedToType: 'donation',
-    matchedToId:   donationId,
-  }).returning({ id: incomingPayments.id }))
-
-  await store.update(rosterDonations)
-    // The capture id: what a refund is made against.
-    .set({ status: 'received', paymentId: payment.id, captureId })
-    .where(eq(rosterDonations.id, donationId))
+  // The donation is taken first, and its incoming payment is written with it: two captures at once book it once.
+  const booked = await store.transaction(async tx => {
+    const mine = and(eq(rosterDonations.id, donationId), eq(rosterDonations.tenantId, tenantId))
+    const received = await tx.update(rosterDonations)
+      // The capture id: what a refund is made against.
+      .set({ status: 'received', captureId })
+      .where(and(mine, eq(rosterDonations.status, 'pending')))
+      .returning({ id: rosterDonations.id })
+    if (received.length !== 1) return false
+    const written = await keepPayment(tx, {
+      tenantId,
+      source:        'paypal',
+      amount:        capturedAmount,
+      senderName:    donation.donorName,
+      senderEmail:   donation.donorEmail,
+      // The capture, as every other PayPal row: PayPal's report names no order.
+      referenceId:   captureId,
+      receivedAt:    today,
+      status:        'matched',
+      matchedToType: 'donation',
+      matchedToId:   donationId,
+    })
+    // The import read this capture from PayPal's report already, before or at this moment: that row is taken.
+    const paymentId = written ?? await readCaptureTaken(tx, tenantId, captureId, donationId)
+    await tx.update(rosterDonations).set({ paymentId }).where(mine)
+    return true
+  })
+  // Received another way meanwhile: that one wrote the row and sends the receipt.
+  if (!booked) return answer(200, { success: true, amount: capturedAmount, alreadyRecorded: true })
 
   // Send the receipt
   const receipt = await donationReceipt(tenantId, {
@@ -229,4 +245,14 @@ export async function captureDonation(tenantId: string, donationId: string, orde
     .where(eq(rosterDonations.id, donationId))
 
   return answer(200, { success: true, amount: capturedAmount })
+}
+
+/** Take the incoming payment the import kept for a capture, for the donation it was made for; answers its id. */
+async function readCaptureTaken(tx: Tx, tenantId: string, captureId: string, donationId: string): Promise<string> {
+  const [read] = await tx.select({ id: incomingPayments.id }).from(incomingPayments)
+    .where(and(eq(incomingPayments.tenantId, tenantId), eq(incomingPayments.source, 'paypal'), eq(incomingPayments.referenceId, captureId))).limit(1)
+  if (!read || !(await takePayment(tx, tenantId, read.id, { type: 'donation', id: donationId }, WAITING_ON_A_PERSON))) {
+    throw new Error(`capture ${captureId} of donation ${donationId} is already matched to something else, as incoming payment ${read?.id}`)
+  }
+  return read.id
 }

@@ -25,6 +25,7 @@ import { maybeMarkEnrollmentPaid } from './enrollment-ops'
 import { sendEmail } from './mail'
 import { getEnrollment, getEnrolledStudentCount, setEnrolledStudents } from './family-enrollment'
 import { birthId, dropIds } from './registry-id'
+import { bookOnce } from './take-payment'
 import { accountRow, bookEntry, removeEntry } from './ledger'
 import { filled, schoolWord } from './school-words'
 
@@ -146,11 +147,14 @@ export async function saveFamilyEnrollment(tenantId: string, familyId: string, y
   return { success: true, enrollmentId }
 }
 
+/** The enrollment's family; `alreadyRecorded` when this money, or this form, is on the books and nothing was written. */
+export type Recorded = { familyId: string; alreadyRecorded?: true }
+
 /** Record a Zelle payment toward an enrollment; answers the enrollment's family. */
 export async function recordZelleEnrollmentPayment(
   tenantId: string, userId: string, enrollmentId: string, amountDollars: number,
-  paidAt: string | null, referenceId: string | null, notes: string | null,
-): Promise<{ error: string } | { familyId: string }> {
+  paidAt: string | null, referenceId: string | null, notes: string | null, requestKey: string | null,
+): Promise<{ error: string } | Recorded> {
 
   const [enrollment] = await db
     .select({ id: familyEnrollments.id, familyId: familyEnrollments.familyId, year: familyEnrollments.year })
@@ -161,7 +165,7 @@ export async function recordZelleEnrollmentPayment(
 
   const zelleAccount = await accountRow(tenantId, 'zelle')
 
-  await db.transaction(async (tx) => {
+  const booked = await bookOnce(async (tx) => {
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId,
@@ -173,6 +177,7 @@ export async function recordZelleEnrollmentPayment(
       referenceId: referenceId ?? null,
       notes,
       recordedBy: userId,
+      requestKey,
     }) }
 
     await tx.insert(cashEnrollmentPayments).values({
@@ -188,8 +193,12 @@ export async function recordZelleEnrollmentPayment(
       processingFee: '0.00',
       paidAt: paidAt ?? null,
       referenceId: referenceId ?? null,
+      requestKey,
     })
+    return true
   })
+
+  if (!booked) return { familyId: enrollment.familyId, alreadyRecorded: true }
 
   await maybeMarkEnrollmentPaid(tenantId, enrollmentId)
 
@@ -248,8 +257,8 @@ export async function deleteManualEnrollmentPayment(tenantId: string, paymentId:
 /** Record a PayPal payment received outside the SDK button; answers the enrollment's family. */
 export async function recordManualPaypalEnrollmentPayment(
   tenantId: string, userId: string, enrollmentId: string, amountDollars: number, processingFeeDollars: number | null,
-  paidAt: string | null, referenceId: string | null, notes: string | null,
-): Promise<{ error: string } | { familyId: string }> {
+  paidAt: string | null, referenceId: string | null, notes: string | null, requestKey: string | null,
+): Promise<{ error: string } | Recorded> {
 
   const [enrollment] = await db
     .select({ id: familyEnrollments.id, familyId: familyEnrollments.familyId })
@@ -264,7 +273,7 @@ export async function recordManualPaypalEnrollmentPayment(
   const defaultFee = creditCardFee(await feeContext(tenantId), amountDollars)
   const fee = processingFeeDollars ?? defaultFee
 
-  await db.transaction(async (tx) => {
+  const booked = await bookOnce(async (tx) => {
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId,
@@ -276,6 +285,7 @@ export async function recordManualPaypalEnrollmentPayment(
       referenceId: referenceId ?? null,
       notes,
       recordedBy: userId,
+      requestKey,
     }) }
 
     await tx.insert(cashEnrollmentPayments).values({
@@ -291,8 +301,12 @@ export async function recordManualPaypalEnrollmentPayment(
       processingFee: fee.toFixed(2),
       paidAt: paidAt ?? null,
       referenceId: referenceId ?? null,
+      requestKey,
     })
+    return true
   })
+
+  if (!booked) return { familyId: enrollment.familyId, alreadyRecorded: true }
 
   await maybeMarkEnrollmentPaid(tenantId, enrollmentId)
 

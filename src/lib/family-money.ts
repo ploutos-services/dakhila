@@ -17,6 +17,7 @@
 // (lib/zelle-book.ts), and a refund is not a receipt; it is excluded there rather than posted as
 // a negative one. The ledger has no outgoing door.
 
+import type { PaymentMethod } from '../value-lists'
 import { db } from './db'
 import {
   cashEnrollmentPayments,
@@ -27,6 +28,7 @@ import { and, eq } from 'drizzle-orm'
 import { maybeMarkEnrollmentPaid } from './enrollment-ops'
 import { birthId } from './registry-id'
 import { accountRow, bookEntry } from './ledger'
+import { bookOnce, takePayment, UNMATCHED } from './take-payment'
 
 export type BookDirection = 'in' | 'out'
 
@@ -35,7 +37,7 @@ export type BookFamilyMoney = {
   direction: BookDirection
   /** Always POSITIVE as typed; the direction decides the sign that is stored. */
   amountDollars: number
-  method: string
+  method: PaymentMethod
   /** What the money is FOR. Defaults to tuition, free to be anything (lib/payment-characters.ts). */
   character?: string
   paidAt: string | null
@@ -45,13 +47,15 @@ export type BookFamilyMoney = {
   settlesIncomingPaymentId?: string | null
   /** What the processor charged, when the caller knows it. */
   processingFeeDollars?: number | null
+  /** Made when the form was opened: the same form sent twice carries the same key. */
+  requestKey?: string | null
 }
 
 export async function bookFamilyMoney(
   tenantId: string,
   userId: string,
   input: BookFamilyMoney,
-): Promise<{ familyId: string } | { error: string }> {
+): Promise<{ familyId: string; alreadyRecorded?: true } | { error: string }> {
   const amount = Math.abs(input.amountDollars)
   if (!(amount > 0)) return { error: 'Enter an amount greater than zero.' }
 
@@ -61,6 +65,13 @@ export async function bookFamilyMoney(
     .where(and(eq(familyEnrollments.id, input.enrollmentId), eq(familyEnrollments.tenantId, tenantId)))
     .limit(1)
   if (!enrollment) return { error: 'Enrollment not found.' }
+
+  // The same form sent again: its money is recorded, and says so.
+  if (input.requestKey) {
+    const [sent] = await db.select({ id: cashEnrollmentPayments.id }).from(cashEnrollmentPayments)
+      .where(and(eq(cashEnrollmentPayments.tenantId, tenantId), eq(cashEnrollmentPayments.requestKey, input.requestKey))).limit(1)
+    if (sent) return { familyId: enrollment.familyId, alreadyRecorded: true }
+  }
 
   // The queue row, if this booking settles one. Refused rather than silently ignored when it is
   // already matched — a settled payment applied twice is money counted twice.
@@ -91,7 +102,9 @@ export async function bookFamilyMoney(
     return { error: `Not a character we book: ${character}. Choose one of ${PAYMENT_CHARACTERS.join(', ')}.` }
   }
 
-  await db.transaction(async (tx) => {
+  const booked = await bookOnce(async (tx) => {
+    // The payment it settles is taken first: two presses at once book it once.
+    if (incoming && !(await takePayment(tx, tenantId, incoming.id, { type: 'enrollment', id: input.enrollmentId }, UNMATCHED))) return false
     const txn = { id: await bookEntry(tx, {
       id: await birthId(tx, 'ledger_entry', tenantId),
       tenantId,
@@ -103,6 +116,7 @@ export async function bookFamilyMoney(
       referenceId: input.referenceId ?? null,
       notes: input.notes,
       recordedBy: userId,
+      requestKey: input.requestKey ?? null,
     }) }
 
     await tx.insert(cashEnrollmentPayments).values({
@@ -118,14 +132,12 @@ export async function bookFamilyMoney(
       processingFee: input.processingFeeDollars != null ? input.processingFeeDollars.toFixed(2) : null,
       paidAt: input.paidAt ?? null,
       referenceId: input.referenceId ?? null,
+      requestKey: input.requestKey ?? null,
     })
 
-    if (incoming) {
-      await tx.update(incomingPayments)
-        .set({ status: 'matched', matchedToType: 'enrollment', matchedToId: input.enrollmentId })
-        .where(eq(incomingPayments.id, incoming.id))
-    }
+    return true
   })
+  if (!booked) return { familyId: enrollment.familyId, alreadyRecorded: true }
 
   await maybeMarkEnrollmentPaid(tenantId, input.enrollmentId)
   return { familyId: enrollment.familyId }

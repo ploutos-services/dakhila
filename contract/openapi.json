@@ -2028,6 +2028,11 @@
                   "notes": {
                     "type": "string",
                     "nullable": true
+                  },
+                  "requestKey": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
                   }
                 }
               }
@@ -2048,6 +2053,9 @@
                     "familyId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "alreadyRecorded": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -2230,6 +2238,11 @@
                   "notes": {
                     "type": "string",
                     "nullable": true
+                  },
+                  "requestKey": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
                   }
                 }
               }
@@ -2250,6 +2263,9 @@
                     "familyId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "alreadyRecorded": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -2451,6 +2467,11 @@
                   "processingFeeDollars": {
                     "type": "number",
                     "nullable": true
+                  },
+                  "requestKey": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
                   }
                 }
               }
@@ -2471,6 +2492,9 @@
                     "familyId": {
                       "type": "string",
                       "format": "uuid"
+                    },
+                    "alreadyRecorded": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -7175,6 +7199,11 @@
                   "notes": {
                     "type": "string",
                     "nullable": true
+                  },
+                  "requestKey": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
                   }
                 }
               }
@@ -7193,6 +7222,9 @@
                   ],
                   "properties": {
                     "success": {
+                      "type": "boolean"
+                    },
+                    "alreadyRecorded": {
                       "type": "boolean"
                     }
                   }

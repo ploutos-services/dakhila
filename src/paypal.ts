@@ -101,14 +101,14 @@ export const PAYPAL_ROUTES: Route[] = [
     summary: "Record a Zelle payment for an event, for the caller's own family.",
     permission: 'bursar.write', alsoAllowed: "and the caller's own family is the one paid for (no family: 422 code no_family)",
     allowed: async c => may(c.caller, 'bursar.write'),
-    request: S.obj({ amount: S.num, receivedOn: S.date, referenceId: S.str, notes: S.nullable(S.str) }),
-    response: S.done,
+    request: S.obj({ amount: S.num, receivedOn: S.date, referenceId: S.str, notes: S.nullable(S.str), 'requestKey?': S.nullable(S.uuid) }),
+    response: S.obj({ success: S.bool, 'alreadyRecorded?': S.bool }),
     handle: async c => {
       const familyId = await ownFamilyOf(c.store, c.caller!)
       if (!familyId) return { status: 422, body: { error: 'the caller belongs to no family in this tenant', code: 'no_family' } }
       const r = await recordZelleEventPayment(c.tenant.id, c.caller!.userId, familyId, c.params.id, field.num(c.body, 'amount'),
-        field.str(c.body, 'receivedOn'), field.str(c.body, 'referenceId'), field.strOrNull(c.body, 'notes'))
-      return 'error' in r ? refused(r.error) : ok({ success: true })
+        field.str(c.body, 'receivedOn'), field.str(c.body, 'referenceId'), field.strOrNull(c.body, 'notes'), field.uuidOrNull(c.body, 'requestKey'))
+      return 'error' in r ? refused(r.error) : ok({ success: true, ...(r.alreadyRecorded ? { alreadyRecorded: true } : {}) })
     },
   },
 ]

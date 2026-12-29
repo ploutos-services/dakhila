@@ -1,5 +1,6 @@
 // ENROLLMENT. The enrollment list, one family's enrollment, and the fourteen acts beside them, each with its who-may.
 // The host keeps its session, its form and its words; this answers with data.
+import { PAYMENT_METHODS } from './value-lists'
 import { may } from './access'
 import type { Route } from './routes'
 import { badRequest, field, mayOrOwn, notFound, ok, OWN_FAMILY, refused, result, S } from './op'
@@ -30,8 +31,9 @@ import { zelleTo, paypalCode } from './lib/zelle-to'
 
 const T = '/v1/tenants/{slug}'
 const FAMILY = `${T}/enrollment/families/{id}`
-const familyIdOf = (r: { familyId: string }) => ({ familyId: r.familyId })
-const withFamily = S.obj({ familyId: S.uuid })
+const familyIdOf = (r: { familyId: string; alreadyRecorded?: true }) => ({ familyId: r.familyId, ...(r.alreadyRecorded ? { alreadyRecorded: true } : {}) })
+// `alreadyRecorded`: this money, or this form (its requestKey), is on the books already; nothing was written.
+const withFamily = S.obj({ familyId: S.uuid, 'alreadyRecorded?': S.bool })
 
 export const ENROLLMENT_ROUTES: Route[] = [
   // ---- reads
@@ -205,11 +207,11 @@ export const ENROLLMENT_ROUTES: Route[] = [
     summary: 'Record a Zelle payment toward an enrollment.',
     permission: 'enrollment.write',
     allowed: async c => may(c.caller, 'enrollment.write'),
-    request: S.obj({ amountDollars: S.num, paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str) }),
+    request: S.obj({ amountDollars: S.num, paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str), 'requestKey?': S.nullable(S.uuid) }),
     response: withFamily,
     handle: async c => {
       const r = await recordZelleEnrollmentPayment(c.tenant.id, c.caller!.userId, c.params.id, field.num(c.body, 'amountDollars'),
-        field.strOrNull(c.body, 'paidAt'), field.strOrNull(c.body, 'referenceId'), field.strOrNull(c.body, 'notes'))
+        field.strOrNull(c.body, 'paidAt'), field.strOrNull(c.body, 'referenceId'), field.strOrNull(c.body, 'notes'), field.uuidOrNull(c.body, 'requestKey'))
       return 'error' in r ? refused(r.error) : ok(familyIdOf(r))
     },
   },
@@ -218,12 +220,12 @@ export const ENROLLMENT_ROUTES: Route[] = [
     summary: 'Record a PayPal payment received outside PayPal checkout.',
     permission: 'enrollment.write',
     allowed: async c => may(c.caller, 'enrollment.write'),
-    request: S.obj({ amountDollars: S.num, processingFeeDollars: S.nullable(S.num), paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str) }),
+    request: S.obj({ amountDollars: S.num, processingFeeDollars: S.nullable(S.num), paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str), 'requestKey?': S.nullable(S.uuid) }),
     response: withFamily,
     handle: async c => {
       const r = await recordManualPaypalEnrollmentPayment(c.tenant.id, c.caller!.userId, c.params.id, field.num(c.body, 'amountDollars'),
         field.numOrNull(c.body, 'processingFeeDollars'), field.strOrNull(c.body, 'paidAt'), field.strOrNull(c.body, 'referenceId'),
-        field.strOrNull(c.body, 'notes'))
+        field.strOrNull(c.body, 'notes'), field.uuidOrNull(c.body, 'requestKey'))
       return 'error' in r ? refused(r.error) : ok(familyIdOf(r))
     },
   },
@@ -235,7 +237,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
     request: S.obj({
       direction: { type: 'string', enum: ['in', 'out'] }, amountDollars: S.num, method: S.str, 'character?': S.str,
       paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str),
-      'settlesIncomingPaymentId?': S.nullable(S.uuid), 'processingFeeDollars?': S.nullable(S.num),
+      'settlesIncomingPaymentId?': S.nullable(S.uuid), 'processingFeeDollars?': S.nullable(S.num), 'requestKey?': S.nullable(S.uuid),
     }),
     response: withFamily,
     handle: async c => {
@@ -243,11 +245,12 @@ export const ENROLLMENT_ROUTES: Route[] = [
       const direction = field.str(b, 'direction')
       if (direction !== 'in' && direction !== 'out') return badRequest('direction must be in or out')
       const r = await bookFamilyMoney(c.tenant.id, c.caller!.userId, {
-        enrollmentId: c.params.id, direction, amountDollars: field.num(b, 'amountDollars'), method: field.str(b, 'method'),
+        enrollmentId: c.params.id, direction, amountDollars: field.num(b, 'amountDollars'), method: field.oneOf(b, 'method', PAYMENT_METHODS),
         character: b.character === undefined ? undefined : field.str(b, 'character'),
         paidAt: field.strOrNull(b, 'paidAt'), referenceId: field.strOrNull(b, 'referenceId'), notes: field.strOrNull(b, 'notes'),
         settlesIncomingPaymentId: field.strOrNull(b, 'settlesIncomingPaymentId'),
         processingFeeDollars: field.numOrNull(b, 'processingFeeDollars'),
+        requestKey: field.uuidOrNull(b, 'requestKey'),
       })
       return 'error' in r ? refused(r.error) : ok(familyIdOf(r))
     },

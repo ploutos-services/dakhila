@@ -1,4 +1,5 @@
 import { db } from './db'
+import type { FAMILY_ROLES, GENDERS } from '../value-lists'
 import { now } from './host'
 import { persons, rosterFamilies, rosterFamilyTracker } from '../tables'
 import { eq, and, inArray, isNull, sql, desc, max, getTableName } from 'drizzle-orm'
@@ -37,8 +38,8 @@ function diffFields<T extends Record<string, unknown>>(
 export type PersonData = {
   firstName: string
   lastName?: string | null
-  role: string
-  gender?: string | null
+  role: typeof FAMILY_ROLES[number]
+  gender?: typeof GENDERS[number] | null
   phone?: string | null
   email?: string | null
   birthDate?: string | null

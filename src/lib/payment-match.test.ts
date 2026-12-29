@@ -31,13 +31,16 @@ const row = (table: Table, values: Record<string, unknown>) => Object.keys(getTa
 
 let ran: { text: string; values: unknown[] }[] = []
 let payer: { senderName: string | null; senderEmail?: string } = { senderName: null }
+let takenElsewhere = false
 beforeEach(() => {
   ran = []
+  takenElsewhere = false
   const query = async (q: string | { text: string }, values: unknown[] = []) => {
     const s = { text: (typeof q === 'string' ? q : q.text).toLowerCase(), values }
     ran.push(s)
     const from = /^select .* from "(\w+)"/s.exec(s.text)?.[1]
-    const rows = from === 'incoming_payments'
+    // The payment is still waiting unless a test says another run has it.
+    const rows = /^update "incoming_payments"/.test(s.text) ? (takenElsewhere ? [] : [['pay']]) : from === 'incoming_payments'
       ? [row(incomingPayments, { id: 'pay', tenantId: TENANT, amount: '100.00', receivedAt: '2026-11-01', receivedAtUtc: '2026-11-01 12:00:00', status: 'unmatched', ...payer })]
       : from === 'family_enrollments' && s.text.includes('inner join')
         ? Object.entries(FAMILIES).map(([id, f]) => [id, f.family, f.father, f.mother, '2026-10-01 00:00:00'])
@@ -66,6 +69,12 @@ describe.each(Object.entries(RUNS))('the daily %s match', (_, run) => {
     payer = { senderName: name }
     expect(await run()).toEqual({ matched: 1, unmatched: 0 })
     expect(booked()).toBe('one')
+  })
+  test('a payment another run took meanwhile is not booked, and is in neither count', async () => {
+    payer = { senderName: 'Adam Example' }
+    takenElsewhere = true
+    expect(await run()).toEqual({ matched: 0, unmatched: 0 })
+    expect(booked()).toBeNull()
   })
   test.each([
     ['one shared name, though only one family has it', 'Zoe Specimen'],

@@ -488,12 +488,15 @@ export class ViewAsRefused extends Error {
   }
 }
 
-/** Anything that inserts in the roster's store, or a transaction of it, as a record id's birth writes through it. */
-export type Inserter = { insert: (...args: never[]) => unknown }
-/** Anything that deletes in the roster's store, or a transaction of it, as a record id's removal writes through it. */
-export type Remover = { delete: (...args: never[]) => unknown }
-/** Anything that updates in the roster's store, or a transaction of it. */
-export type Updater = { update: (...args: never[]) => unknown }
+/** A transaction of the roster's store, and never the store itself: only a transaction rolls back, so a write handed the
+ *  bare store does not compile. */
+type InTransaction = { rollback: () => never }
+/** A transaction that inserts, as a record id's birth and a ledger entry are written through it. */
+export type Inserter = InTransaction & { insert: (...args: never[]) => unknown }
+/** A transaction that deletes, as a record id's removal writes through it. */
+export type Remover = InTransaction & { delete: (...args: never[]) => unknown }
+/** A transaction that updates. */
+export type Updater = InTransaction & { update: (...args: never[]) => unknown }
 
 /** A course of the host's Classroom mirror, as the roster shows it beside a class. */
 export type MirrorCourse = {
@@ -582,6 +585,8 @@ export type GoogleClients = {
 export type LedgerEntry = {
   id: string; tenantId: string; bankAccountId: string | null; amount: string; direction: 'in' | 'out'; type: string
   paidAt?: string | null; referenceId?: string | null; notes?: string | null; recordedBy?: string | null
+  /** Made when the form was opened, for money typed by hand; the ledger keeps one entry for one key. */
+  requestKey?: string | null
 }
 
 /** The ledger, with the roster's verbs. Each write goes through the roster's own transaction. */

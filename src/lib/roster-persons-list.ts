@@ -30,7 +30,7 @@ export async function personsPage(
         ilike(persons.email, `%${trimmed}%`),
       ))
     : baseClause
-  const fullClause = opts.role ? and(searchClause, eq(persons.role, opts.role)) : searchClause
+  const fullClause = opts.role ? and(searchClause, sql`${persons.role} = ${opts.role}`) : searchClause
 
   const roleCountRows = await db
     .select({ role: persons.role, n: sql<number>`count(*)::int` })

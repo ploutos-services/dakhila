@@ -51,9 +51,11 @@ export async function ensureFamily(tenantId: string, personId: string, role: str
 
 /** A new person in the family — a registry id first, then the row — answering the new id. */
 export async function addFamilyPerson(tenantId: string, familyId: string, fields: Omit<typeof persons.$inferInsert, 'id' | 'tenantId' | 'familyId'>): Promise<string> {
-  const id = await birthId(db, 'person', tenantId)
-  await db.insert(persons).values({ id, tenantId, familyId, ...fields })
-  return id
+  return db.transaction(async tx => {
+    const id = await birthId(tx, 'person', tenantId)
+    await tx.insert(persons).values({ id, tenantId, familyId, ...fields })
+    return id
+  })
 }
 
 /** The birth date on the tenant's person. */
