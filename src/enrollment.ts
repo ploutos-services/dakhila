@@ -254,7 +254,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
   },
   {
     method: 'POST', path: `${T}/enrollments/{id}/zelle-check`, operationId: 'enrollment.checkZelle',
-    summary: "Search the school's Zelle deposits since the enrollment was made for a payment from the name given.",
+    summary: "Search the school's Zelle deposits since the enrollment was made for a payment from the name given; for a family, the name must be a parent's on its record.",
     permission: 'tenant.read', alsoAllowed: `${OWN_FAMILY}, when the enrollment is that family's`,
     allowed: async c => {
       if (may(c.caller, 'tenant.read')) return true
@@ -268,7 +268,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
       const e = await enrollmentForZelleCheck(c.tenant.id, c.params.id)
       if (!e) return notFound('Enrollment not found.')
       try {
-        return ok(await checkZelleForFamily(c.tenant.id, c.params.id, isoDayIn(e.createdAt, c.tenant.timezone), field.str(c.body, 'searchName')))
+        return ok(await checkZelleForFamily(c.tenant.id, c.params.id, isoDayIn(e.createdAt, c.tenant.timezone), field.str(c.body, 'searchName'),
+          c.caller && may(c.caller, 'tenant.read') ? 'office' : 'family'))
       } catch (err) {
         return refused(err instanceof Error ? err.message : 'Check failed.')
       }

@@ -9,7 +9,7 @@ import {
   rosterFamilies, persons, PAYMENT_CHARACTER_TUITION,
   eventPayments,
 } from '../tables'
-import { eq, and, isNull, inArray, ne, sql } from 'drizzle-orm'
+import { eq, and, isNull, inArray, ne, or, sql } from 'drizzle-orm'
 import { sendEmail } from './mail'
 import { platformEmail } from './email-template'
 import { catalogValue } from './message-catalog'
@@ -257,6 +257,17 @@ async function usedReferences(tenantId: string, references: string[]): Promise<S
   return new Set([...enrollments, ...eventsPaid, ...incoming].flatMap(r => r.ref ? [r.ref] : []))
 }
 
+/** The names of the father and the mother on the record of an enrollment's family. */
+async function parentNames(tenantId: string, enrollmentId: string): Promise<string[]> {
+  const parents = await db
+    .select({ firstName: persons.firstName, lastName: persons.lastName })
+    .from(familyEnrollments)
+    .innerJoin(rosterFamilies, eq(rosterFamilies.id, familyEnrollments.familyId))
+    .innerJoin(persons, or(eq(persons.id, rosterFamilies.fatherId), eq(persons.id, rosterFamilies.motherId)))
+    .where(and(eq(familyEnrollments.id, enrollmentId), eq(familyEnrollments.tenantId, tenantId), isNull(persons.deletedAt)))
+  return parents.map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`)
+}
+
 // Participant-triggered check: search the deposits since enrollment date for a payment
 // matching the provided sender name, then book it against the enrollment.
 export async function checkZelleForFamily(
@@ -264,7 +275,13 @@ export async function checkZelleForFamily(
   enrollmentId: string,
   sinceDate: string,   // ISO date — enrollment created_at date
   searchName: string,  // name the participant says their bank sends as
+  asker: 'family' | 'office',
 ): Promise<ZelleCheckResult> {
+  // A FAMILY CLAIMS ONLY A PARENT'S PAYMENT: another payer's name typed here would take that payer's deposit. A payment
+  // sent under any other name is the office's to confirm.
+  if (asker === 'family' && !(await parentNames(tenantId, enrollmentId)).some(n => sameFirstAndLastName(n, searchName))) {
+    return { status: 'not_found' }
+  }
   const deposits = await readZelleDeposits(tenantId, sinceDate)
 
   // BOTH THE FIRST AND THE LAST NAME MUST BE THE PAYER'S: one shared word is another family's as easily as this one's.

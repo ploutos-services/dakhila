@@ -155,16 +155,49 @@ describe('a deposit a family asks about', () => {
     deposits = [{ reference: 'REF', payer: 'SOMEBODY ELSE', amount: '100.00', day: '2026-11-01', receivedAt: new Date('2026-11-01T12:00:00Z') }]
     // Nothing booked to this enrollment; the reference is held by a payment of the school.
     rowsFor = s => /from "cash_enrollment_payments"/.test(s.text) && s.values.includes('REF') ? [['REF']] : []
-    expect(await checkZelleForFamily(TENANT, 'enr', '2026-10-01', 'Somebody Else')).toEqual({ status: 'not_found' })
+    expect(await checkZelleForFamily(TENANT, 'enr', '2026-10-01', 'Somebody Else', 'office')).toEqual({ status: 'not_found' })
     expect(ran.some(s => s.values.includes('REF'))).toBe(true)
     expect(writes()).toEqual([])
   })
   test('one whose payer shares only one name is not booked', async () => {
     deposits = [{ reference: 'REF', payer: 'SOMEBODY ELSE', amount: '100.00', day: '2026-11-01', receivedAt: new Date('2026-11-01T12:00:00Z') }]
     for (const typed of ['Another Else', 'Else', 'Somebody Other', '']) {
-      expect(await checkZelleForFamily(TENANT, 'enr', '2026-10-01', typed)).toEqual({ status: 'not_found' })
+      expect(await checkZelleForFamily(TENANT, 'enr', '2026-10-01', typed, 'office')).toEqual({ status: 'not_found' })
     }
     expect(ran).toEqual([])
+  })
+  describe('a family\'s own check', () => {
+    const PAYER = 'SOMEBODY ELSE'
+    const asks = (typed: string, asker: 'family' | 'office', parents: [string, string][]) => {
+      deposits = [{ reference: 'REF', payer: PAYER, amount: '100.00', day: '2026-11-01', receivedAt: new Date('2026-11-01T12:00:00Z') }]
+      rowsFor = s => /from "family_enrollments" inner join "roster_families"/.test(s.text) ? parents
+        : /from "cash_enrollment_payments"/.test(s.text) && s.values.includes('REF') ? [['REF']] : []
+      return checkZelleForFamily(TENANT, 'enr', '2026-10-01', typed, asker)
+    }
+    /** The name was let through: the deposit under it was looked for among the school's payments, which hold it here. */
+    const lookedFor = () => ran.some(s => s.values.includes('REF'))
+
+    test('another payer\'s name takes nothing, and only the parents were read', async () => {
+      expect(await asks(PAYER, 'family', [['Adam', 'Example'], ['Beth', 'Else']])).toEqual({ status: 'not_found' })
+      expect(ran).toHaveLength(1)
+      expect(ran[0].values).toEqual(expect.arrayContaining([TENANT, 'enr']))
+    })
+    test('one parent\'s first name with the other\'s last name is nobody\'s', async () => {
+      await asks(PAYER, 'family', [['Somebody', 'Example'], ['Beth', 'Else']])
+      expect(lookedFor()).toBe(false)
+    })
+    test('a family with no parent on its record takes nothing', async () => {
+      await asks(PAYER, 'family', [])
+      expect(lookedFor()).toBe(false)
+    })
+    test('a parent\'s own name goes on to the deposit', async () => {
+      await asks('Somebody Else', 'family', [['Adam', 'Example'], ['Somebody', 'Else']])
+      expect(lookedFor()).toBe(true)
+    })
+    test('the office may check any name', async () => {
+      await asks('Somebody Else', 'office', [])
+      expect(lookedFor()).toBe(true)
+    })
   })
 })
 
