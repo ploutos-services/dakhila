@@ -1,10 +1,12 @@
 // THE IMPORT GATE: this repository builds and tests from its own files and its declared packages alone.
-// Every specifier in every source, test and script file — an import or export, a dynamic import, a test's mock, a
-// require — is one of:
+// Every specifier in every source, test and script file — an import or export, a dynamic import, a bare import, a test's
+// mock, a require — is one of:
 //   - a relative path that resolves inside the repository;
 //   - a Node built-in (`node:` or a bare built-in name);
 //   - a package this repository's package.json declares (dependencies or devDependencies).
 // Anything else fails: a path outside the repository, an alias (`@/…`), or an undeclared package.
+// And a file that declares routes (`export const X_ROUTES: Route[]`) imports neither the access module nor the access
+// rule: who may is a `reach` of src/reach.ts, asked before the body runs.
 // Run: `npm run check-imports`. Exit 0 when every specifier passes; each failure as `file: specifier — reason`.
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
@@ -13,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP = new Set(['node_modules', 'dist', 'contract'])
-const SPEC = /(?:(?:import|export)\s[^'"]*?from\s+|import\(\s*|vi\.mock\(\s*|require\(\s*)['"]([^'"]+)['"]/g
+const SPEC = /(?:(?:import|export)\s[^'"]*?from\s+|import\s+|import\(\s*|vi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock)(?:<[^(]*>)?\(\s*|require\(\s*)['"]([^'"]+)['"]/g
 
 /** Every code file under the repository, its build output and installed packages excepted. */
 export function codeFiles(root = ROOT): string[] {
@@ -47,12 +49,21 @@ export function fault(file: string, spec: string, root: string, packages: Set<st
   return packages.has(packageName(spec)) ? null : `a package package.json does not declare (${packageName(spec)})`
 }
 
+const DECLARES_ROUTES = /^export const \w+_ROUTES: Route\[\]/m
+const DECIDES = /(^|\/)(access|access-rule)$/
+
+/** Why a file that declares routes may not import this, or null. */
+export function decidesItself(source: string, spec: string): string | null {
+  return DECLARES_ROUTES.test(source) && DECIDES.test(spec) ? 'a file that declares routes may not decide who may: use a `reach` of src/reach.ts' : null
+}
+
 export function check(root = ROOT): string[] {
   const packages = declared(root)
   const out: string[] = []
   for (const f of codeFiles(root)) {
-    for (const m of readFileSync(f, 'utf8').matchAll(SPEC)) {
-      const why = fault(f, m[1], root, packages)
+    const source = readFileSync(f, 'utf8')
+    for (const m of source.matchAll(SPEC)) {
+      const why = fault(f, m[1], root, packages) ?? decidesItself(source, m[1])
       if (why) out.push(`${relative(root, f)}: ${m[1]} — ${why}`)
     }
   }

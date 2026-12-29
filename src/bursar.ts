@@ -1,7 +1,7 @@
 // THE BURSAR. Its reads, which settle PENDING refunds first, its nine acts, the two runs' batches, and the two halves of
 // the ledger booking the API holds (the unbooked rows, and recording the movement the ledger answered). Captions are
 // the host's: this answers with data.
-import { may } from './access'
+import { asks } from './reach'
 import type { Route } from './routes'
 import { field, notFound, ok, refused, result, S } from './op'
 import { enrollmentYearOf } from './lib/year-context'
@@ -23,15 +23,14 @@ import { donationsWithPayments } from './lib/donations'
 
 const T = '/v1/tenants/{slug}'
 const IP = `${T}/incoming-payments/{id}`
-const write = { permission: 'bursar.write' as const, allowed: async (c: Parameters<Route['allowed']>[0]) => may(c.caller, 'bursar.write') }
+const write = asks('bursar.write')
 const counts = S.obj({ imported: S.num, matched: S.num, unmatched: S.num })
 
 export const BURSAR_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/bursar`, operationId: 'bursar.page',
     summary: "The bursar's work: unmatched and held payments, pending donations, open enrollments and events to match, what was matched lately, the last payment's day, what the ledger has not booked, the tuition reconciliation, every family's names, the event matches, the family each sender's address alone names, then — after PayPal's PENDING refunds are read again and settled — the refundable payments, disputes and notices, and whether the caller may refund.",
-    permission: 'bursar.read',
-    allowed: async c => may(c.caller, 'bursar.read'),
+    ...asks('bursar.read'), alsoAsks: ['bursar.approve'],
     response: S.obj({
       unmatched: S.list(S.row('an incoming_payments row')),
       pendingDonations: S.list(S.row('a roster_donations row')),
@@ -67,15 +66,14 @@ export const BURSAR_ROUTES: Route[] = [
       const [refundable, disputes, notices] = await Promise.all([refundablePayments(t), disputesKept(t), noticesKept(t)])
       return ok({
         unmatched, pendingDonations, enrollments, recentlyMatched, lastPaymentDate, unbooked, differ, events, familyNames,
-        eventMatches, suggestedFamily, refundable, disputes, notices, mayRefund: may(c.caller!, 'bursar.approve'),
+        eventMatches, suggestedFamily, refundable, disputes, notices, mayRefund: c.holds('bursar.approve'),
       })
     },
   },
   {
     method: 'GET', path: `${T}/donations`, operationId: 'donation.list',
     summary: 'Every donation of the tenant with the payment it was matched to (empty when unmatched), newest first.',
-    permission: 'bursar.read',
-    allowed: async c => may(c.caller, 'bursar.read'),
+    ...asks('bursar.read'),
     response: S.list(S.row('src/lib/donations.ts donationsWithPayments row (recordedAt and receiptSentAt as date-time)')),
     handle: async c => ok(await donationsWithPayments(c.tenant.id)),
   },
@@ -88,8 +86,7 @@ export const BURSAR_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/bursar/refunds`, operationId: 'bursar.refund',
     summary: 'Refund a PayPal payment the host took, once per request id.',
-    permission: 'bursar.approve',
-    allowed: async c => may(c.caller, 'bursar.approve'),
+    ...asks('bursar.approve'),
     request: S.obj({ kind: { type: 'string', enum: ['enrollment', 'event', 'donation'] }, paymentId: S.uuid, amount: S.num, requestId: S.uuid }),
     response: S.obj({ refundId: S.str, status: S.str, amount: S.str }),
     handle: async c => {

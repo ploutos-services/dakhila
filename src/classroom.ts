@@ -4,7 +4,7 @@
 // google.write; a teacher's own account asks that the caller teach this session year, matched by the address they
 // signed in with. And one read: the links a Classroom refresh names courses and members by.
 import { and, eq, inArray, isNotNull } from 'drizzle-orm'
-import { may } from './access'
+import { asks, signedIn } from './reach'
 import type { PersonCall, Route } from './routes'
 import { field, notFound, ok, result, S } from './op'
 import { persons, rosterAvailableClasses, rosterEnrollments, rosterTeachers } from './tables'
@@ -30,8 +30,7 @@ export const CLASSROOM_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/classes/classroom`, operationId: 'classroom.create',
     summary: 'A Google Classroom made as the lead teacher and linked to the selected unassigned classes, in one act or none; off production, what was not made.',
-    permission: 'google.write',
-    allowed: async c => may(c.caller, 'google.write'),
+    ...asks('google.write'),
     request: S.obj({ name: S.str, description: S.str, classIds: S.list(S.uuid) }),
     response: S.obj({ 'courseId?': S.str, 'notMade?': S.str }),
     handle: async c => result(await createClassroomForClasses(c.tenant.id, field.str(c.body, 'name'), field.str(c.body, 'description'),
@@ -40,8 +39,7 @@ export const CLASSROOM_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/classes/{id}/classroom`, operationId: 'classroom.linkClass',
     summary: "A class linked to the Google Classroom course created for it.",
-    permission: 'google.write',
-    allowed: async c => may(c.caller, 'google.write'),
+    ...asks('google.write'),
     request: S.obj({ courseId: S.str }),
     response: S.obj({}),
     handle: async c => {
@@ -54,8 +52,7 @@ export const CLASSROOM_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/persons/{id}/classroom-email`, operationId: 'classroom.recordAccount',
     summary: "A person's address on the school's Workspace, recorded once the account is created.",
-    permission: 'google.write',
-    allowed: async c => may(c.caller, 'google.write'),
+    ...asks('google.write'),
     request: S.obj({ address: S.str }),
     response: S.obj({}),
     handle: async c => {
@@ -67,8 +64,7 @@ export const CLASSROOM_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/persons/{id}/teacher-account`, operationId: 'classroom.provision',
     summary: "A school Workspace account made for a person, recorded, then its temporary password mailed to their personal address; a mail that fails leaves the account made and recorded. Refused, with why, for a person who already has one or has no personal address.",
-    permission: 'google.write',
-    allowed: async c => may(c.caller, 'google.write'),
+    ...asks('google.write'),
     response: PROVISIONED,
     handle: async c => {
       const pc = c as PersonCall
@@ -79,7 +75,7 @@ export const CLASSROOM_ROUTES: Route[] = [
     method: 'POST', path: `${T}/teacher-account/mine`, operationId: 'classroom.provisionMine',
     summary: "The caller's own school Workspace account, as classroom.provision makes one, when they teach this session year.",
     permission: null, alsoAllowed: 'a teacher this session year: the person whose address is the one the caller signed in with, exactly as written',
-    allowed: async () => true,
+    reach: signedIn,
     response: PROVISIONED,
     handle: async c => {
       const pc = c as PersonCall
@@ -95,7 +91,7 @@ export const CLASSROOM_ROUTES: Route[] = [
     method: 'GET', path: `${T}/teacher-account/mine/proposal`, operationId: 'classroom.proposalMine',
     summary: "The school address the caller's own account would be given, chosen against the roster's assigned addresses (the account-creating operation chooses again against the full directory). `address` is absent when the caller has no person in the tenant.",
     permission: null, alsoAllowed: "the signed-in person: their own proposal, for the person whose address is the one they signed in with",
-    allowed: async () => true,
+    reach: signedIn,
     response: S.obj({ 'address?': S.str }),
     handle: async c => {
       const pc = c as PersonCall
@@ -113,9 +109,8 @@ export const CLASSROOM_ROUTES: Route[] = [
     // class. Every enrollment row, in the store's order, because a student's first row decides.
     method: 'GET', path: `${T}/classroom/links`, operationId: 'classroom.links',
     summary: "Each class linked to a Google Classroom course with that course's id, every enrollment's student and class, and the teacher rows of the linked classes. A run (course-links) gets the classes alone, the other two lists empty.",
-    permission: 'google.write',
+    ...asks('google.write'),
     runs: ['course-links'],
-    allowed: async c => may(c.caller, 'google.write'),
     response: S.obj({
       classes: S.list(S.obj({ id: S.uuid, courseId: S.str })),
       enrollments: S.list(S.obj({ studentId: S.uuid, classId: S.uuid })),
@@ -126,7 +121,7 @@ export const CLASSROOM_ROUTES: Route[] = [
         .from(rosterAvailableClasses)
         .where(and(eq(rosterAvailableClasses.tenantId, c.tenant.id), isNotNull(rosterAvailableClasses.classroomCourseId)))
       const classes = linked.map(k => ({ id: k.id, courseId: k.courseId as string }))
-      if (!c.caller) return ok({ classes, enrollments: [], teachers: [] })
+      if (c.reach !== 'all') return ok({ classes, enrollments: [], teachers: [] })
       const ids = linked.map(k => k.id)
       const enrollments = await c.store.select({ studentId: rosterEnrollments.studentId, classId: rosterEnrollments.classId })
         .from(rosterEnrollments).where(eq(rosterEnrollments.tenantId, c.tenant.id))

@@ -16,7 +16,7 @@ import { workspaceDomain } from './role-mailbox'
 // THE DOMAIN IS THE TENANT'S: teacher accounts are minted in the tenant's directory domain, the tenant
 // value `workspace-domain` (read with workspaceDomain(tenantId)), and every rule below takes it as an argument.
 
-export { isTeacherDomainAddress, teacherClassroomAddress, type HasClassroomEmail } from './teacher-classroom-rule'
+export {  teacherClassroomAddress, type HasClassroomEmail } from './teacher-classroom-rule'
 import { teacherClassroomAddress } from './teacher-classroom-rule'
 
 /** The same rule as a SQL expression on `persons`, for a where clause: NULL when the teacher has none. */

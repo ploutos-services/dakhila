@@ -1,5 +1,5 @@
-// WHAT AN ENROLLMENT OWES AND HAS PAID. Two other sums of the payments exist: getFamilyFees (family-context.ts) and
-// paymentTotalsByEnrollment (enrollment-reads.ts, no caller here). The rule is tuition-owed.ts; this file only reads the rows it needs.
+// WHAT AN ENROLLMENT OWES AND HAS PAID. Another sum of the payments exists: getFamilyFees (family-context.ts).
+// The rule is tuition-owed.ts; this file only reads the rows it needs.
 import { inArray } from 'drizzle-orm'
 import { db } from './db'
 import { cashEnrollmentPayments, familyEnrollments, familyEnrollmentStudents } from '../tables'

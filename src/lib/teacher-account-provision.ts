@@ -59,8 +59,8 @@ export async function provisionTeacherAccount(tenantId: string, personId: string
   // Stored only when made: an address no account answers to is not kept.
   if (!isNotMade(created)) await updatePerson(tenantId, person.id, { classroomEmail: created.address }, 'person' in actor ? actor.person.userId : null)
 
-  // The password exists only in this moment. The account is already made and
-  // recorded: a mail that fails leaves it so, with its password told to nobody.
+  // The password exists only in this moment. The account is already made and recorded: a mail that fails leaves it so,
+  // with its password told to nobody, and the answer says what to do.
   const lead = await leadTeacherEmail(tenantId)
   const mail = teacherAccountEmail({
     contactEmail: lead,
@@ -68,10 +68,16 @@ export async function provisionTeacherAccount(tenantId: string, personId: string
     schoolAddress: address, ...await teacherMailWords(tenantId), temporaryPassword: isNotMade(created) ? { notMade: created.statement } : created.password, helpUrl: await teacherAccountHelpUrl(await requireTenant(tenantId)),
       domain: await workspaceDomain(tenantId), rosterUrl: await rosterPublicUrl(await requireTenant(tenantId)),
   })
-  await sendEmail(tenantId, {
-    to: person.email, subject: mail.subject, body: mail.subject,
-    htmlBody: mail.html, cidLogo: mail.cidLogo, replyTo: lead,
-  }, actor)
+  try {
+    await sendEmail(tenantId, {
+      to: person.email, subject: mail.subject, body: mail.subject,
+      htmlBody: mail.html, cidLogo: mail.cidLogo, replyTo: lead,
+    }, actor)
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e)
+    if (isNotMade(created)) return { error: `The letter to ${person.email} was not sent: ${why}` }
+    return { error: `The account ${address} is made, but the letter with its password was not sent: ${why}. Set a new password for it in Google Admin and give it to ${person.firstName}.` }
+  }
 
   return { address, sentTo: person.email, ...(isNotMade(created) ? { notMade: created.statement } : {}) }
 }

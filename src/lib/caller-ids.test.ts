@@ -18,6 +18,7 @@ import { enrollmentFamilyId } from './enrollment-family'
 import { captureDonation, donationOrder } from './paypal-doors'
 import { FAKE_RULES } from '../ports-fake'
 import { FOLLOW_UP_ROUTES } from '../follow-up'
+import type { Asker } from '../reach'
 import type { Call } from '../routes'
 import { db } from './db'
 import { deleteUnusedEventType, renameEventTypeTo } from './roster-calendar-writes'
@@ -65,10 +66,13 @@ describe('the family tree, by id', () => {
 
 describe('the follow-up tracker, for a caller who is not a roster writer', () => {
   const year = FOLLOW_UP_ROUTES.find(r => r.operationId === 'followUp.year')!
-  const ask = () => year.handle({
-    store: db, tenant: { id: TENANT }, params: { year: '2026' }, query: {}, body: null,
-    caller: { userId: 'u', email: 'parent@example.test', tenantId: TENANT, slug: 'school', active: [] },
-  } as unknown as Call)
+  const ask = async () => {
+    const call = {
+      store: db, tenant: { id: TENANT }, params: { year: '2026' }, query: {}, body: null,
+      caller: { userId: 'u', email: 'parent@example.test', tenantId: TENANT, slug: 'school', active: [] },
+    } as unknown as Call
+    return year.handle({ ...call, reach: (await year.reach(call as Asker))! })
+  }
 
   test('a parent reads their own family only', async () => {
     rowsFor = s => /from "persons"/.test(s.text) ? [['own-family']] : []
@@ -113,8 +117,6 @@ describe('a class, a rehearsal, an enrollment and a donation, by id', () => {
 })
 
 describe('a person\'s address', () => {
-  const person = (familyId: string | null) => (s: Statement) => /from "persons"/.test(s.text) ? [['a@example.test', 'mother', familyId]] : []
-  const nobody = { mayEdit: async () => false, mayRead: async () => false, isCaller: () => false, editor: 'u' }
   test('an address saved names the tenant in every statement, and its history names the editor', async () => {
     const logged: unknown[][] = []
     usePorts(fakePorts({
@@ -124,21 +126,10 @@ describe('a person\'s address', () => {
     rowsFor = s => /from "persons"/.test(s.text) ? [['a@example.test', 'mother', 'fam']]
       : /select "mother_id", "father_id" from "roster_families"/.test(s.text) ? [['p', null]]
       : /from "roster_families"/.test(s.text) ? [Array(20).fill(null)] : []
-    const writer = { ...nobody, mayEdit: async () => true, mayRead: async () => true }
-    expect(await updateFamilyAddressAct(TENANT, writer, { personId: 'p', addr1: '1 Main St' })).toEqual({ ok: true })
+    expect(await updateFamilyAddressAct(TENANT, 'u', { personId: 'p', addr1: '1 Main St' })).toEqual({ ok: true })
     expect(writes()).toHaveLength(1)
-    for (const s of ran) expect(s.values).toContain(TENANT)
-    expect(logged).toEqual([['p', 'u', { 'family.addr1': [null, '1 Main St'] }]])
-  })
-  test('a refused caller makes no family and moves nobody', async () => {
-    rowsFor = person(null)
-    expect(await updateFamilyAddressAct(TENANT, nobody, { personId: 'p' })).toEqual({ error: 'Forbidden' })
-    expect(writes()).toEqual([])
-  })
-  test('a person who has a family is not given another', async () => {
-    rowsFor = person('fam')
-    expect(await updateFamilyAddressAct(TENANT, nobody, { personId: 'p' })).toEqual({ error: 'Forbidden' })
-    expect(writes()).toEqual([])
+    for (const s of ran.filter(s => /"/.test(s.text))) expect(s.values).toContain(TENANT)
+    expect(logged.map(([, ...said]) => said)).toEqual([['p', 'u', { 'family.addr1': [null, '1 Main St'] }]])
   })
 })
 
@@ -246,8 +237,8 @@ describe('a payment matched to a donation', () => {
 describe('a donation\'s receipt', () => {
   test('a name is text in the letter, never markup', async () => {
     const r = await donationReceipt(TENANT, { donorName: '<b>A</b>', amount: 5, lines: [{ label: 'Date', value: '<i>today</i>' }] })
-    expect(r.html).toContain('Dear &lt;b&gt;A&lt;/b&gt;,')
-    expect(r.html).toContain('Date: &lt;i&gt;today&lt;/i&gt;')
+    expect(String(r.html)).toContain('Dear &lt;b&gt;A&lt;/b&gt;,')
+    expect(String(r.html)).toContain('Date: &lt;i&gt;today&lt;/i&gt;')
     expect(r.text).toContain('Dear <b>A</b>,')
   })
 })

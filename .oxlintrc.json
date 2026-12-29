@@ -1,0 +1,17 @@
+{
+  // No React rules: nothing here renders.
+  "categories": { "correctness": "off" },
+  "plugins": ["typescript"],
+  "options": { "typeAware": true },
+  "rules": {
+    "typescript/no-explicit-any": "error",
+    // 161 places today. It goes on when a count of them can be held so that it only falls.
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/ban-ts-comment": ["error", { "ts-expect-error": "allow-with-description", "ts-ignore": "allow-with-description", "ts-nocheck": "allow-with-description" }],
+    "eslint/no-empty": "error",
+    "eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "destructuredArrayIgnorePattern": "^_", "ignoreRestSiblings": true }]
+  },
+  "ignorePatterns": ["node_modules", "dist"]
+}

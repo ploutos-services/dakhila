@@ -2,10 +2,14 @@ import { db } from './db'
 import type { FAMILY_ROLES, GENDERS } from '../value-lists'
 import { now } from './host'
 import { persons, rosterFamilies, rosterFamilyTracker } from '../tables'
-import { eq, and, inArray, isNull, sql, desc, max, getTableName } from 'drizzle-orm'
+import { eq, and, inArray, isNull, sql, max, getTableName } from 'drizzle-orm'
 import { hostTables } from '../host-tables'
 import { birthId, dropIds } from './registry-id'
 import { logChanges, fieldHistory } from './record-history'
+import type { Tx } from './take-payment'
+
+/** Where a write of this file goes: the caller's transaction when it hands one in, else one of the write's own. */
+export type On = typeof db | Tx
 
 // FIELD-EDIT HISTORY: a change updatePerson or updateFamily makes is kept, old value and new,
 // so a parent's correction of their own record can be undone and answered for.
@@ -50,8 +54,8 @@ export type PersonData = {
   classroomEmail?: string | null
 }
 
-export async function createPerson(tenantId: string, data: PersonData): Promise<string> {
-  return db.transaction(async tx => {
+export async function createPerson(tenantId: string, data: PersonData, on: On = db): Promise<string> {
+  return on.transaction(async tx => {
     const id = await birthId(tx, 'person', tenantId)
     await tx.insert(persons).values({ id, tenantId, ...data })
     return id
@@ -59,22 +63,24 @@ export async function createPerson(tenantId: string, data: PersonData): Promise<
 }
 
 export async function updatePerson(
-  tenantId: string, personId: string, data: Partial<PersonData>, changedBy?: string | null,
+  tenantId: string, personId: string, data: Partial<PersonData>, changedBy?: string | null, on: On = db,
 ): Promise<void> {
-  const [before] = await db
-    .select().from(persons)
-    .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId))).limit(1)
-  if (!before) return
+  await on.transaction(async tx => {
+    const [before] = await tx
+      .select().from(persons)
+      .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId))).limit(1)
+    if (!before) return
 
-  const changes = diffFields(before as Record<string, unknown>, data as Record<string, unknown>)
-  await db.update(persons).set(data).where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId)))
+    const changes = diffFields(before as Record<string, unknown>, data as Record<string, unknown>)
+    await tx.update(persons).set(data).where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId)))
 
-  await logChanges(personId, changedBy ?? null, changes)
+    await logChanges(tx, personId, changedBy ?? null, changes)
+  })
 }
 
-export async function softDeletePersons(tenantId: string, personIds: string[]): Promise<void> {
+export async function softDeletePersons(tenantId: string, personIds: string[], on: On = db): Promise<void> {
   if (personIds.length === 0) return
-  await db.update(persons).set({ deletedAt: now() }).where(and(inArray(persons.id, personIds), eq(persons.tenantId, tenantId)))
+  await on.update(persons).set({ deletedAt: now() }).where(and(inArray(persons.id, personIds), eq(persons.tenantId, tenantId)))
 }
 
 // THE DELETE, LIMITED: a family is deleted only when it has no enrollment and no other history — no foreign key is
@@ -106,7 +112,7 @@ type PgError = { code?: string; constraint?: string; table?: string; detail?: st
 // The driver's error, wherever the query layer put it. Drizzle wraps a failed
 // query in DrizzleQueryError and keeps the real one on `cause`; a bare pg client
 // throws it directly. Both shapes reach here.
-export function pgError(e: unknown): PgError | null {
+function pgError(e: unknown): PgError | null {
   for (let cur: unknown = e, depth = 0; cur && depth < 5; cur = (cur as { cause?: unknown }).cause, depth++) {
     const c = cur as PgError
     if (typeof c.code === 'string') return c
@@ -162,8 +168,8 @@ async function claimsOnFamily(tx: typeof db, tenantId: string, familyId: string,
     // parameter, so Postgres sees a scalar and answers "malformed array literal" from inside
     // the check. A guard that fails must fail as itself.
     const hit = await tx.execute(sql`
-      SELECT 1 FROM ${sql.raw(`"${r.child_table}"`)}
-       WHERE ${sql.raw(`"${r.child_column}"`)} IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)})
+      SELECT 1 FROM ${sql.identifier(r.child_table)}
+       WHERE ${sql.identifier(r.child_column)} IN (${sql.join(ids.map(i => sql`${i}`), sql`, `)})
        LIMIT 1`)
     if (hit.rows.length > 0) held.push(r.child_table)
   }
@@ -250,15 +256,15 @@ export type FamilyData = {
 
 // Every family gets its tenant's next family number at birth, through this one door; callers must not pass
 // legacyFamilyId themselves. Each tenant numbers its own families.
-export async function nextLegacyFamilyId(tenantId: string): Promise<number> {
-  const [{ maxId }] = await db.select({ maxId: max(rosterFamilies.legacyFamilyId) }).from(rosterFamilies)
+export async function nextLegacyFamilyId(tenantId: string, on: On = db): Promise<number> {
+  const [{ maxId }] = await on.select({ maxId: max(rosterFamilies.legacyFamilyId) }).from(rosterFamilies)
     .where(eq(rosterFamilies.tenantId, tenantId))
   return (maxId ?? 0) + 1
 }
 
-export async function createFamily(tenantId: string, data: FamilyData): Promise<string> {
-  const legacyFamilyId = await nextLegacyFamilyId(tenantId)
-  return db.transaction(async tx => {
+export async function createFamily(tenantId: string, data: FamilyData, on: On = db): Promise<string> {
+  return on.transaction(async tx => {
+    const legacyFamilyId = await nextLegacyFamilyId(tenantId, tx)
     const id = await birthId(tx, 'family', tenantId)
     await tx.insert(rosterFamilies).values({ id, tenantId, legacyFamilyId, ...data })
     return id
@@ -284,8 +290,8 @@ export async function getFamily(tenantId: string, familyId: string) {
 // reached through its parents. Recorded with a
 // 'family.' prefix so a reader can always tell a family fact from a personal
 // one, and so the two never collide on a field name.
-async function familyChangeSubject(tenantId: string, familyId: string): Promise<string | null> {
-  const [f] = await db
+async function familyChangeSubject(tx: Tx, tenantId: string, familyId: string): Promise<string | null> {
+  const [f] = await tx
     .select({ motherId: rosterFamilies.motherId, fatherId: rosterFamilies.fatherId })
     .from(rosterFamilies)
     .where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId))).limit(1)
@@ -293,21 +299,23 @@ async function familyChangeSubject(tenantId: string, familyId: string): Promise<
 }
 
 export async function updateFamily(
-  tenantId: string, familyId: string, data: FamilyData, changedBy?: string | null,
+  tenantId: string, familyId: string, data: FamilyData, changedBy?: string | null, on: On = db,
 ): Promise<void> {
-  const [before] = await db
-    .select().from(rosterFamilies)
-    .where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId))).limit(1)
-  if (!before) return
+  await on.transaction(async tx => {
+    const [before] = await tx
+      .select().from(rosterFamilies)
+      .where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId))).limit(1)
+    if (!before) return
 
-  const changes = diffFields(before as Record<string, unknown>, data as Record<string, unknown>)
-  await db.update(rosterFamilies).set(data).where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId)))
+    const changes = diffFields(before as Record<string, unknown>, data as Record<string, unknown>)
+    await tx.update(rosterFamilies).set(data).where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId)))
 
-  if (Object.keys(changes).length === 0) return
-  const subject = await familyChangeSubject(tenantId, familyId)
-  if (!subject) return   // a family with no parent yet has nothing to hang history on
-  await logChanges(subject, changedBy ?? null,
-    Object.fromEntries(Object.entries(changes).map(([field, change]) => [`family.${field}`, change])))
+    if (Object.keys(changes).length === 0) return
+    const subject = await familyChangeSubject(tx, tenantId, familyId)
+    if (!subject) return   // a family with no parent yet has nothing to hang history on
+    await logChanges(tx, subject, changedBy ?? null,
+      Object.fromEntries(Object.entries(changes).map(([field, change]) => [`family.${field}`, change])))
+  })
 }
 
 export type FieldChange = {
@@ -327,8 +335,8 @@ export async function getFieldHistory(personId: string, limit = 50): Promise<Fie
 }
 
 /** A family just made names its parents, who were born into it (createFamilyAct). */
-export async function setFamilyParents(tenantId: string, familyId: string, motherId: string | null, fatherId: string | null): Promise<void> {
-  await db.update(rosterFamilies).set({ motherId, fatherId }).where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId)))
+export async function setFamilyParents(tenantId: string, familyId: string, motherId: string | null, fatherId: string | null, on: On = db): Promise<void> {
+  await on.update(rosterFamilies).set({ motherId, fatherId }).where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId)))
 }
 
 export async function batchInsertTrackerRows(tenantId: string, familyIds: string[], year: number, status: number): Promise<void> {
@@ -428,4 +436,4 @@ export async function getFamilyMembers(tenantId: string, familyId: string) {
 }
 
 // What a family is called lives in family-label.ts, which has no store.
-export { familySurname } from './family-label'
+

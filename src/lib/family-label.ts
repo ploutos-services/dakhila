@@ -9,12 +9,13 @@ export type FamilyName = { id: string; legacyFamilyId: number | null; mother: st
  *
  * The father's surname first; the mother's when there is no father; and only when the family has neither does it say
  * so in words rather than with a punctuation mark nobody can read.
+ * @public a host calls it
  */
 export function familySurname(f: { fatherLast?: string | null; motherLast?: string | null }): string {
   return (f.fatherLast ?? '').trim() || (f.motherLast ?? '').trim() || '(unnamed family)'
 }
 
-/** "Mother / Father", or "Family <legacy id>" when it has none named. */
+/** "Mother / Father", or "Family <legacy id>" when it has none named. @public a host calls it */
 export function familyLabel(n: FamilyName | undefined): string {
   if (!n) return ''
   return [n.mother, n.father].filter(Boolean).join(' / ') || `Family ${n.legacyFamilyId}`
@@ -25,7 +26,7 @@ export function labelsOf(names: FamilyName[]): Map<string, string> {
   return new Map(names.map(n => [n.id, familyLabel(n)]))
 }
 
-/** The families as a pick list, labelled, by label in the order handed in (the school's language's collation). */
+/** The families as a pick list, labelled, by label in the order handed in (the school's language's collation). @public a host calls it */
 export function familyOptions(names: FamilyName[], byName: (a: string, b: string) => number): { id: string; label: string }[] {
   return names.map(n => ({ id: n.id, label: familyLabel(n) })).sort((a, b) => byName(a.label, b.label))
 }

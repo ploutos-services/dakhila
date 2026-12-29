@@ -13,8 +13,6 @@
 //                  teacher or one fallen to a data error. Shown as nothing, never as "not joined".
 // When the run REFUSES, `refusal` carries it and every answer is unknown — the screen states the
 // refusal rather than printing blanks.
-import { and, eq, inArray, sql } from 'drizzle-orm'
-import { db } from './db'
 import { classroomUsersByEmails } from './classroom-mirror'
 import { isMissing } from './three-universes-words'
 import type { RunResult } from './three-universes'

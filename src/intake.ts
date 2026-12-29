@@ -2,6 +2,7 @@
 // caller — the registering person's verified sign-in, the vendor's signature and the school's number — and
 // then calls these with its client certificate alone. Each operation is MARKED public-door: no permission and no role;
 // the tenant is the path's.
+import { nobody } from './reach'
 import type { Answer, Route } from './routes'
 import { field, ok, S } from './op'
 import { intakeAddressExists, registerIntakePerson, type IntakePerson } from './lib/intake-person'
@@ -9,7 +10,7 @@ import { receiveText, updateStatus } from './lib/sms-texts'
 import { requireTenant } from './lib/roster-public-url'
 
 const T = '/v1/tenants/{slug}'
-const publicDoor = { permission: null, publicDoor: true as const, allowed: async () => false }
+const publicDoor = { permission: null, publicDoor: true as const, reach: nobody }
 const answer = (a: { status: number; body: unknown }): Answer => ({ status: a.status, body: a.body })
 
 /** Twilio's form parameters as the host verified them: each name to its text. */

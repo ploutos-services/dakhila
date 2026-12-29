@@ -7,12 +7,16 @@ export async function dowryValue(tenantId: string, key: TenantValue): Promise<st
   return ports().tenants.dowry(tenantId, key)
 }
 
+/** The name of the error by which the host's `dowry` says the tenant has not brought the value; any other is a failure. */
+const NOT_BROUGHT = 'ValueNotBrought'
+
 /** The same read for a surface that must still render: null means "not brought in this environment", and the caller says
  *  so — it never substitutes a literal. */
 export async function dowryValueOrNull(tenantId: string, key: TenantValue): Promise<string | null> {
   try {
     return await dowryValue(tenantId, key)
-  } catch {
-    return null
+  } catch (e) {
+    if (e instanceof Error && e.name === NOT_BROUGHT) return null
+    throw e
   }
 }

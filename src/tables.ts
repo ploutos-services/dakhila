@@ -6,7 +6,6 @@
 import {
   pgTable,
   text,
-  varchar,
   timestamp,
   boolean,
   uuid,
@@ -40,7 +39,9 @@ export const smsConsents = pgTable('sms_consents', {
   optedOutAt: timestamp('opted_out_at', { withTimezone: true }),
   optedOutVia: text('opted_out_via'),                  // 'stop' for a STOP texted, else the host's word for its own switch (schoolWord 'opt-out-source')
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  uniqueIndex('sms_consents_live_idx').on(t.tenantId, t.personId, t.phone).where(sql`${t.optedOutAt} IS NULL`),
+])
 
 // A person's "no" to the invitation to text — an "optout". Not a consent: it agrees to nothing.
 // Live while withdrawnAt is null; turning texts on for the same number withdraws it. Never deleted.
@@ -51,7 +52,9 @@ export const smsOptOuts = pgTable('sms_opt_outs', {
   phone: text('phone').notNull(),                      // E.164
   optedOutAt: timestamp('opted_out_at', { withTimezone: true }).notNull().defaultNow(),
   withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
-})
+}, t => [
+  uniqueIndex('sms_opt_outs_live_idx').on(t.tenantId, t.personId, t.phone).where(sql`${t.withdrawnAt} IS NULL`),
+])
 
 // Every text the school number receives or sends. Kept in every environment; shown to staff only
 // for a participant whose texts are on. intendedTo: the real destination of a text sent off production, where
@@ -243,7 +246,7 @@ export const rosterTeacherUnavailability = pgTable('roster_teacher_unavailabilit
   personId:  uuid('person_id').notNull().references(() => persons.id),
   date:      date('date').notNull(),   // a school day, enforced at the lib door
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [unique().on(t.tenantId, t.personId, t.date)])
+}, (t) => [unique().on(t.tenantId, t.personId, t.date), index('idx_teacher_unavail_tenant_date').on(t.tenantId, t.date)])
 
 // Event calendar — school year events (class sessions, holidays, special events, etc.)
 // eventType is a bitmask; type meanings stored in roster_event_types
@@ -393,6 +396,8 @@ export const cashEnrollmentPayments = pgTable('cash_enrollment_payments', {
   createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   oneOf('cash_enrollment_payments', t.method, PAYMENT_METHODS),
+  // Above zero came in; below zero went back. Nothing is a payment of nothing.
+  check('cash_enrollment_payments_amount_not_zero', sql`${t.amount} <> 0`),
   // Money that came with a reference of its own is booked once. A cheque's number is not one, and a refund is negative
   // and cites the payment it returns.
   uniqueIndex('cash_enrollment_payments_reference_once').on(t.tenantId, t.method, t.referenceId)
@@ -468,6 +473,7 @@ export const rosterDonations = pgTable('roster_donations', {
   receiptSentAt:  timestamp('receipt_sent_at', { withTimezone: true }),
   createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [
+  index('idx_roster_donations_paypal_order').on(t.paypalOrderId),
   oneOf('roster_donations', t.status, DONATION_STATUSES),
   uniqueIndex('roster_donations_payment_once').on(t.paymentId).where(sql`${t.paymentId} IS NOT NULL`),
 ])
@@ -482,7 +488,10 @@ export const volunteerTasks = pgTable('volunteer_tasks', {
   url:       text('url'),          // optional; http or https only
   notes:     text('notes'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  index('volunteer_tasks_parent_idx').on(t.tenantId, t.parentId),
+  check('volunteer_tasks_url_check', sql`${t.url} is null or ${t.url} ~ '^https?://'`),
+])
 
 // One task on one day: who it is assigned to, and who did it (a stand-in is a different person there).
 export const volunteerLines = pgTable('volunteer_lines', {
@@ -494,7 +503,11 @@ export const volunteerLines = pgTable('volunteer_lines', {
   donePersonId:     uuid('done_person_id').references(() => persons.id),
   notes:            text('notes'),
   createdAt:        timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+}, t => [
+  index('volunteer_lines_task_date_idx').on(t.taskId, t.date),
+  index('volunteer_lines_assigned_idx').on(t.assignedPersonId),
+  index('volunteer_lines_done_idx').on(t.donePersonId),
+])
 
 export const events = pgTable('events', {
   id:        uuid('id').primaryKey().references(() => hostTables().registry.id),
@@ -517,7 +530,9 @@ export const events = pgTable('events', {
   // The last day a family pays for this event, inclusive, in the tenant's zone; null = the event
   // takes no money.
   payUntil:          date('pay_until'),
-})
+}, t => [
+  index('events_tenant_date_idx').on(t.tenantId, t.date.desc()),
+])
 
 // A family's payment for an event. The order id is stamped at creation
 // and capture refuses any other; `amount` is what the family chose, `surcharge` a credit card's fee, the ledger
@@ -571,7 +586,8 @@ export const paypalRefunds = pgTable('paypal_refunds', {
   createdAt:     timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   // 'refund', or 'reversal' — a chargeback PayPal settled against the seller.
   refundKind:    text('refund_kind').notNull().default('refund'),
-}, (t) => [uniqueIndex('paypal_refunds_refund_id').on(t.refundId), index('paypal_refunds_capture').on(t.tenantId, t.captureId), oneOf('paypal_refunds', t.paymentKind, PAID_FOR)])
+}, (t) => [uniqueIndex('paypal_refunds_refund_id').on(t.refundId), index('paypal_refunds_capture').on(t.tenantId, t.captureId),
+  check('paypal_refunds_amount_positive', sql`${t.amount} > 0`), oneOf('paypal_refunds', t.paymentKind, PAID_FOR)])
 
 // EVERY VERIFIED PAYPAL NOTICE, kept once after it is handled.
 // `event_id` is PayPal's and unique, so a resent notice finds its row and books nothing. `outcome` is what was done.
@@ -618,4 +634,4 @@ export const eventPeople = pgTable('event_people', {
   // A rehearsal's invitation: the key in the child's withdraw link, and when the family withdrew.
   withdrawKey: text('withdraw_key').unique('event_people_withdraw_key_unique'),
   withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
-}, (t) => [unique('event_people_unique').on(t.eventId, t.personId)])
+}, (t) => [unique('event_people_unique').on(t.eventId, t.personId), index('event_people_person_idx').on(t.personId)])

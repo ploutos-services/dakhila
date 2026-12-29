@@ -10,12 +10,6 @@ import { paypalDisputes, paypalNotices, paypalRefunds, rosterDonations } from '.
 import { readCapture, readDispute, readRefundWithCapture } from './paypal'
 import { bookRefund, refundablePayments, type RefundablePayment } from './paypal-refunds'
 
-/** The notice types the app is subscribed to. Any other type that verifies is kept as "not read". */
-export const NOTICE_TYPES = [
-  'PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.CAPTURE.REVERSED',
-  'CUSTOMER.DISPUTE.CREATED', 'CUSTOMER.DISPUTE.UPDATED', 'CUSTOMER.DISPUTE.RESOLVED',
-] as const
-
 export type Notice = { id: string; event_type: string; resource?: Record<string, unknown> }
 
 export type NoticeResult = { outcome: string; duplicate: boolean }

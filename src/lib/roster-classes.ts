@@ -8,33 +8,6 @@ import { eq, and, asc, desc, isNull, isNotNull, count } from 'drizzle-orm'
 import { academicYearOf } from './year-context'
 import { schoolYearLabel } from './enrollment'
 
-export async function getClassAssignment(tenantId: string, studentId: string, classId: string) {
-  const [row] = await db
-    .select({ id: rosterEnrollments.id })
-    .from(rosterEnrollments)
-    .where(and(
-      eq(rosterEnrollments.tenantId, tenantId),
-      eq(rosterEnrollments.studentId, studentId),
-      eq(rosterEnrollments.classId, classId),
-      isNull(rosterEnrollments.droppedOutAt),
-      isNull(rosterEnrollments.deletedAt),
-    ))
-    .limit(1)
-  return row ?? null
-}
-
-export async function getStudentEnrollments(tenantId: string, studentId: string) {
-  return db
-    .select({ id: rosterEnrollments.id, classId: rosterEnrollments.classId })
-    .from(rosterEnrollments)
-    .where(and(
-      eq(rosterEnrollments.tenantId, tenantId),
-      eq(rosterEnrollments.studentId, studentId),
-      isNull(rosterEnrollments.droppedOutAt),
-      isNull(rosterEnrollments.deletedAt),
-    ))
-}
-
 // A student's active classes for one school year, with course code/name, time, and
 // join links. Active = enrollment not dropped and not deleted. Ordered by start time.
 // The single source for a student's own schedule: every reader of it calls this; an inline copy elsewhere would miss
@@ -152,17 +125,6 @@ export async function getFamilySchedule(tenantId: string, familyId: string, year
   return out
 }
 
-export async function getClassesForYear(tenantId: string, year: number) {
-  return db
-    .select()
-    .from(rosterAvailableClasses)
-    .where(and(
-      eq(rosterAvailableClasses.tenantId, tenantId),
-      eq(rosterAvailableClasses.year, year),
-    ))
-    .orderBy(asc(rosterAvailableClasses.year))
-}
-
 // NEWEST FIRST — the year anyone is working in is the one their eye lands on.
 // Both readers of this list
 // print it in the order it arrives.
@@ -172,18 +134,6 @@ export async function getDistinctYears(tenantId: string) {
     .from(rosterAvailableClasses)
     .where(eq(rosterAvailableClasses.tenantId, tenantId))
     .orderBy(desc(rosterAvailableClasses.year))
-}
-
-export async function getClass(tenantId: string, classId: string) {
-  const [cls] = await db
-    .select()
-    .from(rosterAvailableClasses)
-    .where(and(
-      eq(rosterAvailableClasses.id, classId),
-      eq(rosterAvailableClasses.tenantId, tenantId),
-    ))
-    .limit(1)
-  return cls ?? null
 }
 
 /** Whether the catalog course is the tenant's. */

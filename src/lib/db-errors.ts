@@ -14,5 +14,15 @@ export function isDuplicatePhoneError(err: unknown): boolean {
   return cause?.code === '23505' && cause?.constraint === 'persons_tenant_phone_unique'
 }
 
+const DUPLICATE_EMAIL_MESSAGE = "That email is already registered in the system. If it's yours, log in with it instead of adding it here; otherwise use a different email."
+
 /** What a person is told when the number they typed belongs to someone else. */
 export const DUPLICATE_PHONE_MESSAGE = 'That phone number already belongs to someone in the roster. Every adult needs their own number; leave it blank for a child.'
+
+/** The words for a save the store refused because another live person holds the address or the number; any other failure
+ *  is thrown as it is. */
+export function takenByAnother(err: unknown): { error: string } {
+  if (isDuplicateEmailError(err)) return { error: DUPLICATE_EMAIL_MESSAGE }
+  if (isDuplicatePhoneError(err)) return { error: DUPLICATE_PHONE_MESSAGE }
+  throw err
+}

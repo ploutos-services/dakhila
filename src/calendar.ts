@@ -1,8 +1,7 @@
 // THE SCHOOL CALENDAR: its reads and acts (lib/calendar.ts, roster-calendar-writes.ts). The family calendar asks only
 // that the caller be signed in; the managing read calendar.read; the acts on days and events calendar.write; the
 // event-type vocabulary tenant.write. A Google write not made off production comes back as its statement.
-import { eq } from 'drizzle-orm'
-import { may } from './access'
+import { asks, nobody, signedIn } from './reach'
 import type { Call, PersonCall, Route } from './routes'
 import { badRequest, field, notFound, ok, result, S } from './op'
 import { ports } from './ports'
@@ -21,7 +20,7 @@ const ANYONE = 'any signed-in caller: the school calendar is open to every membe
 const NOT_MADE = S.obj({ 'notMade?': S.list(S.str) })
 
 /** MARKED public-door: the calendar PDF and the public events feed, which ask no caller. */
-const publicDoor = { permission: null, publicDoor: true as const, allowed: async () => false }
+const publicDoor = { permission: null, publicDoor: true as const, reach: nobody }
 const P = '/v1/tenants/{slug}/public'
 
 /** The tenant's timezone, from the tenant row the configuration port answered for the path. */
@@ -69,7 +68,7 @@ export const CALENDAR_ROUTES: Route[] = [
     method: 'GET', path: T, operationId: 'calendar.years',
     summary: 'The school years the calendar holds days for, newest first.',
     permission: null, alsoAllowed: ANYONE,
-    allowed: async () => true,
+    reach: signedIn,
     response: S.obj({ years: S.list(S.num) }),
     handle: async c => ok({ years: await getAvailableSchoolYears(c.tenant.id) }),
   },
@@ -78,7 +77,7 @@ export const CALENDAR_ROUTES: Route[] = [
     summary: "A school year's days and events, each with its type's name and its class's short code; each month classes meet with its school days (`month` from 1), and the year's school days.",
     permission: null, alsoAllowed: ANYONE,
     textParams: ['year'],
-    allowed: async () => true,
+    reach: signedIn,
     response: S.obj({
       events: S.list(S.row('a calendar event (src/lib/calendar-types.ts CalendarEvent)')),
       months: S.list(S.obj({ year: S.num, month: S.num, schoolDays: S.num })),
@@ -94,9 +93,8 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/{year}/choices`, operationId: 'calendar.choices',
     summary: "What an event may be: the tenant's event types (school day and holiday aside) and the year's classes.",
-    permission: 'calendar.read',
+    ...asks('calendar.read'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'calendar.read'),
     response: S.obj({ eventTypes: S.list(S.obj({ id: S.num, name: S.str })), classes: S.list(S.row('a class option: id, shortCode, section, fullName')) }),
     handle: async c => {
       const year = intOf(c.params.year)
@@ -107,9 +105,8 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/days/{date}`, operationId: 'calendar.toggleDay',
     summary: 'A date turned from school day to holiday (currentType school) or back, mirrored to the linked Google calendar; the year\'s weeks renumbered.',
-    permission: 'calendar.write',
+    ...asks('calendar.write'),
     textParams: ['date'],
-    allowed: async c => may(c.caller, 'calendar.write'),
     request: S.obj({ currentType: S.str, description: S.str }),
     response: NOT_MADE,
     handle: async c => {
@@ -121,8 +118,7 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/events`, operationId: 'calendar.addEvent',
     summary: 'An activity added to a date, which becomes a school day (a holiday there is replaced); pushed to Google when linked.',
-    permission: 'calendar.write',
-    allowed: async c => may(c.caller, 'calendar.write'),
+    ...asks('calendar.write'),
     request: S.obj({ date: S.date, eventType: S.num, classId: S.nullable(S.uuid), description: S.str }),
     response: NOT_MADE,
     handle: async c => {
@@ -136,16 +132,14 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'DELETE', path: `${T}/events/{id}`, operationId: 'calendar.deleteEvent',
     summary: 'An activity removed (never a school day or holiday), from Google too when linked.',
-    permission: 'calendar.write',
-    allowed: async c => may(c.caller, 'calendar.write'),
+    ...asks('calendar.write'),
     response: NOT_MADE,
     handle: async c => result(await deleteCalendarActivity(c.tenant.id, c.params.id, (c as PersonCall).actor)),
   },
   {
     method: 'PUT', path: `${T}/events/{id}`, operationId: 'calendar.describeEvent',
     summary: "An event's description, in Google too when linked.",
-    permission: 'calendar.write',
-    allowed: async c => may(c.caller, 'calendar.write'),
+    ...asks('calendar.write'),
     request: S.obj({ description: S.nullable(S.str) }),
     response: NOT_MADE,
     // A null description clears it.
@@ -154,9 +148,8 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/{year}/google`, operationId: 'calendar.sync',
     summary: "The Google calendar made once, then every unlinked event of the school year pushed to it.",
-    permission: 'calendar.write',
+    ...asks('calendar.write'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'calendar.write'),
     response: S.obj({ synced: S.num, skipped: S.num, notMade: S.list(S.str) }),
     handle: async c => {
       const year = intOf(c.params.year)
@@ -167,8 +160,7 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/event-types`, operationId: 'calendar.addEventType',
     summary: 'An event type added by name, at the next free power of two.',
-    permission: 'tenant.write',
-    allowed: async c => may(c.caller, 'tenant.write'),
+    ...asks('tenant.write'),
     request: S.obj({ name: S.str }),
     response: S.obj({}),
     handle: async c => result(await addEventTypeNamed(c.tenant.id, field.str(c.body, 'name'))),
@@ -176,9 +168,8 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/event-types/{id}`, operationId: 'calendar.renameEventType',
     summary: 'An event type renamed; the school day and the holiday are refused.',
-    permission: 'tenant.write',
+    ...asks('tenant.write'),
     textParams: ['id'],
-    allowed: async c => may(c.caller, 'tenant.write'),
     request: S.obj({ name: S.str }),
     response: S.obj({}),
     handle: async c => {
@@ -190,9 +181,8 @@ export const CALENDAR_ROUTES: Route[] = [
   {
     method: 'DELETE', path: `${T}/event-types/{id}`, operationId: 'calendar.deleteEventType',
     summary: 'An event type removed, refused while any event in any year uses it; the school day and the holiday are refused.',
-    permission: 'tenant.write',
+    ...asks('tenant.write'),
     textParams: ['id'],
-    allowed: async c => may(c.caller, 'tenant.write'),
     response: S.obj({}),
     handle: async c => {
       const id = intOf(c.params.id)

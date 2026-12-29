@@ -10,11 +10,11 @@ import { schoolYearBounds, schoolYearForDate } from './years'
 import { yearRules } from './year-context'
 import { calendarRules } from './rules-context'
 
-export { systemEventTypes, buildCalendarGrid } from './calendar-types'
+
 export type { CalendarEvent, CalendarMonth } from './calendar-types'
 
 // One definition, in lib/enrollment.ts: two copies agree until one is edited.
-export { schoolYearLabel } from './enrollment'
+
 
 export async function getCalendarEvents(tenantId: string, startYear: number): Promise<CalendarEvent[]> {
   const { startDate, endDate } = schoolYearBounds(await yearRules(tenantId), startYear)

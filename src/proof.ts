@@ -2,6 +2,7 @@
 // proof, from the host's proof certificate on a synthetic tenant only (server.ts answerRun), writes a mark to the store,
 // reads it back by a second query and deletes it by a third, so nothing is left behind. No person may call it.
 import { and, eq } from 'drizzle-orm'
+import { nobody } from './reach'
 import type { Route } from './routes'
 import { ok, S } from './op'
 import { rosterProofMarks } from './tables'
@@ -14,7 +15,7 @@ export const PROOF_ROUTES: Route[] = [
     summary: "The host's proof: a mark written to the store, read back and deleted, each its own query. Run proof only.",
     permission: 'tenant.write',
     runs: ['proof'],
-    allowed: async () => false,
+    reach: nobody,
     response: S.obj({ written: S.uuid, readBack: S.bool, deleted: S.bool }),
     handle: async c => {
       const [made] = await c.store.insert(rosterProofMarks).values({ tenantId: c.tenant.id }).returning({ id: rosterProofMarks.id })

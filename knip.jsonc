@@ -1,0 +1,8 @@
+// UNUSED CODE: a file, an export or a package nobody uses is refused by `npm run check-unused`. A host imports the
+// modules by path and is not seen from here, so a name kept for a host says so: `@public`. Types are not judged: a
+// published function's answer has a type a host may name.
+{
+  "entry": ["src/ports.ts", "src/access-rule.ts", "src/lib/row-labels.ts", "scripts/*.ts"],
+  "project": ["src/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["types"]
+}

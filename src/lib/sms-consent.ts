@@ -5,10 +5,10 @@ import { db } from './db'
 import { persons, smsConsents, smsMessages, smsOptOuts } from '../tables'
 import { e164 } from './phone-e164'
 import { phoneRules } from './rules-context'
-import { consentText, type TextingState } from './sms-words'
+import { type TextingState } from './sms-words'
 
 // The words a parent sees live in a file with no store (sms-words.ts), so a reader drawing them reaches no texting table.
-export { consentText, confirmationText, type TextingState } from './sms-words'
+export {   type TextingState } from './sms-words'
 
 export type ConsentState = { phone: string | null; since: Date | null }
 

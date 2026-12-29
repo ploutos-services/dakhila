@@ -62,7 +62,7 @@ export async function addLine(tenantId: string, taskId: string, date: string): P
 }
 
 /** Who a line is assigned to, or who did it; null clears. A stand-in is a change of `done` alone. */
-export async function setLine(tenantId: string, lineId: string, field: 'assigned' | 'done', personId: string | null): Promise<void> {
+async function setLine(tenantId: string, lineId: string, field: 'assigned' | 'done', personId: string | null): Promise<void> {
   if (personId) {
     const [own] = await db.select({ id: persons.id }).from(persons).where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId)))
     if (!own) throw new Error('That person is not one of this school\'s.')

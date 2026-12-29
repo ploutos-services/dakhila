@@ -16,9 +16,18 @@
 //                       synthetic tenant only, from the host's proof certificate (Identity.proofApplication), never
 //                       the host's own
 
+import { NOTHING, type Reach } from './reached'
+
 export const RUNS = ['newsletter-authors', 'meet-teachers', 'course-links', 'seed', 'role-mailboxes', 'cash-ledger', 'link-reach', 'proof'] as const
 
 export type RunName = typeof RUNS[number]
+
+/** What each run reaches on the operations that name it. The course links are the classes' and an own address alone:
+ *  no enrollment, no teacher row, no contact. */
+export const RUN_REACH: Record<RunName, Reach> = {
+  'newsletter-authors': 'all', 'meet-teachers': 'all', 'course-links': NOTHING, seed: 'all', 'role-mailboxes': 'all',
+  'cash-ledger': 'all', 'link-reach': 'all', proof: 'all',
+}
 
 export function isRun(name: string): name is RunName {
   return (RUNS as readonly string[]).includes(name)

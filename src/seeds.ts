@@ -2,13 +2,13 @@
 // host's seed run (runs.ts `seed`). Runs only: no person reaches these.
 // A role's mailbox address (roster_roles.email) never travels here: it is a role's mail, and no seed writes it.
 import { and, eq } from 'drizzle-orm'
+import { nobody } from './reach'
 import type { Route } from './routes'
 import { BodyRefused, field, ok, S } from './op'
 import { rosterEvalTemplates, rosterRoles, rosterTeacherCommentCodes } from './tables'
 import { birthId } from './lib/registry-id'
 
 const T = '/v1/tenants/{slug}/roster/seeds'
-const nobody = async () => false
 const list = (b: unknown, k: string): Record<string, unknown>[] => {
   const v = field.obj(b)[k]
   if (!Array.isArray(v) || v.some(x => !x || typeof x !== 'object' || Array.isArray(x))) throw new BodyRefused(`${k} must be a list of objects`)
@@ -19,7 +19,7 @@ export const SEED_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/comment-codes`, operationId: 'seed.commentCodes',
     summary: "The teacher comment codes: all of them when the tenant holds none, else nothing.",
-    permission: null, runs: ['seed'], allowed: nobody,
+    permission: null, runs: ['seed'], reach: nobody,
     request: S.obj({ codes: S.list(S.obj({ id: S.num, text: S.str })) }),
     response: S.obj({ seeded: S.num, skipped: S.num }),
     handle: async c => {
@@ -34,7 +34,7 @@ export const SEED_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/eval-templates`, operationId: 'seed.evalTemplates',
     summary: "The evaluation templates: each level the tenant holds no template for is inserted; none is updated.",
-    permission: null, runs: ['seed'], allowed: nobody,
+    permission: null, runs: ['seed'], reach: nobody,
     request: S.obj({ templates: S.list(S.obj({ level: S.num, sections: S.list(S.row('a section: name and criteria')) })) }),
     response: S.obj({ inserted: S.list(S.num), kept: S.num }),
     handle: async c => {
@@ -50,7 +50,7 @@ export const SEED_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/roles`, operationId: 'seed.roles',
     summary: "The role mailboxes' names: a slug the tenant holds gets its name and description; a missing slug is inserted under a new record id. No address is written.",
-    permission: null, runs: ['seed'], allowed: nobody,
+    permission: null, runs: ['seed'], reach: nobody,
     request: S.obj({ roles: S.list(S.obj({ slug: S.str, name: S.str, description: S.nullable(S.str) })) }),
     response: S.obj({ inserted: S.list(S.str), updated: S.list(S.str) }),
     handle: async c => {

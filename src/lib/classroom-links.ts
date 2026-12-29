@@ -16,7 +16,7 @@ import { ports } from '../ports'
 import { meetUrl } from './meet-url'
 import { courseRules } from './rules-context'
 
-export { meetUrl }
+
 
 export type ClassroomLinks = {
   courseId: string
@@ -69,7 +69,7 @@ export async function schoolBoardCourseId(tenantId: string): Promise<string | nu
   return value || null
 }
 
-/** Null = the blank case (no designated board / blank value), not an error. */
+/** Null = the blank case (no designated board / blank value), not an error. @public a host calls it */
 export async function schoolBoardLinks(tenantId: string): Promise<ClassroomLinks | null> {
   const courseId = await schoolBoardCourseId(tenantId)
   return courseId ? classroomLinks(courseId) : null

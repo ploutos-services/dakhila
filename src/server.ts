@@ -15,11 +15,14 @@ import { getTenantBySlug } from './lib/tenant'
 import { ports, type Actor } from './ports'
 import { store as storeOf } from './store'
 import { verifyBearer, doorReachable } from './token'
-import { callerIn, may, userOf } from './access'
-import { match, type PersonCall } from './routes'
+import { callerIn, may, userOf, type Caller } from './access'
+import { match, type Route } from './routes'
+import { NOTHING } from './reached'
+import type { Permission } from './access-rule'
+import type { Asker } from './reach'
 import { BodyRefused } from './op'
 import { sql } from 'drizzle-orm'
-import { isRun } from './runs'
+import { isRun, RUN_REACH } from './runs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** A body larger than this is refused: no operation takes more than a form or one PayPal notice. */
@@ -31,6 +34,17 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 }
 
 const fail = (code: string, error: string) => ({ error, code })
+
+/** Whether the caller has one of the route's `alsoAsks`. A run and a public door have none; a permission the route does
+ *  not declare is a fault in its body, never a quiet no. */
+const holdsOf = (route: Route, caller: Caller | null) => (permission: Permission): boolean => {
+  if (!route.alsoAsks?.includes(permission)) throw new Error(`${route.operationId} reads ${permission} and does not declare it in alsoAsks`)
+  return caller !== null && may(caller, permission)
+}
+
+/** The 403 of an operation: its own words, or what it asks. */
+const refusalOf = (route: Route) =>
+  ({ status: 403, body: fail('forbidden', route.refusal ?? `${route.operationId} asks ${route.permission ?? route.alsoAllowed ?? 'what its contract says'}`) })
 
 export type Request = { method: string; url: string; headers: IncomingMessage['headers']; raw: string }
 
@@ -119,7 +133,7 @@ async function answerRun(req: Request, run: string, named: (operationId: string)
   }
   const actor: Actor = { verb: run, credential: subject as string }
   try {
-    return await route.handle({ store: storeOf(), tenant, caller: null, actor, params, query, body: parsed.body, raw: req.raw, headers: req.headers })
+    return await ports().asTenant(tenant.id, () => route.handle({ store: storeOf(), tenant, caller: null, actor, params, query, body: parsed.body, raw: req.raw, headers: req.headers, reach: RUN_REACH[run], holds: holdsOf(route, null) }))
   } catch (e) {
     if (e instanceof BodyRefused) return { status: 400, body: fail('bad_request', e.message) }
     throw e
@@ -133,7 +147,7 @@ async function answerRun(req: Request, run: string, named: (operationId: string)
 export async function health(): Promise<{ status: number; body: { status: string; door: string; store: string } }> {
   const door = await doorReachable()
   const store = await Promise.resolve().then(() => storeOf().execute(sql`select 1`))
-    .then(() => 'read', (e: unknown) => `not reached: ${e instanceof Error ? e.message : String(e)}`)
+    .then(() => 'read', (e: unknown) => { console.error('[dakhila] the store was not reached:', e); return 'not reached' })
   const ok = door && store === 'read'
   return { status: ok ? 200 : 503, body: { status: ok ? 'ok' : 'error', door: door ? 'discovery read' : 'not reached', store } }
 }
@@ -166,7 +180,7 @@ async function answerOf(req: Request): Promise<{ status: number; body: unknown }
       if (!tenant) return { status: 404, body: fail('not_found', 'no such tenant') }
       // No person: each public operation names its own act's page and event.
       try {
-        return await route.handle({ store, tenant, caller: null, actor: null, params, query, body: parsed.body, raw: req.raw, headers: req.headers })
+        return await ports().asTenant(tenant.id, () => route.handle({ store, tenant, caller: null, actor: null, params, query, body: parsed.body, raw: req.raw, headers: req.headers, reach: NOTHING, holds: holdsOf(route, null) }))
       } catch (e) {
         if (e instanceof BodyRefused) return { status: 400, body: fail('bad_request', e.message) }
         throw e
@@ -191,34 +205,35 @@ async function answerOf(req: Request): Promise<{ status: number; body: unknown }
     return { status: 401, body: fail('unauthenticated', 'the signed-in address is not a user here') }
   }
   if (!tenant) return { status: 404, body: fail('not_found', 'no such tenant') }
-  const caller = await callerIn(store, v, user?.id ?? null, tenant)
-  // View-as and impersonation are the host's session state, believed only beside the host's certificate.
-  const view = ports().identity.viewHeaders
-  const viewedAsId = host ? header(req, view.viewedAs.toLowerCase()) : undefined
-  const viewedAsName = host ? header(req, view.viewedAsName.toLowerCase()) : undefined
-  const actor: Actor = {
-    person: {
-      userId: user?.id ?? '',
-      name: user?.name ?? v.email,
-      impersonator: (host ? header(req, view.impersonator.toLowerCase()) : undefined) ?? null,
-      viewedAs: viewedAsId ? { userId: viewedAsId, name: viewedAsName ?? viewedAsId } : null,
-    },
-  }
-  const call: PersonCall = { store, tenant, caller, actor, params, query, body: parsed.body, raw: req.raw, headers: req.headers }
-  if (malformed) {
-    return route.permission && !may(caller, route.permission)
-      ? { status: 403, body: fail('forbidden', `${route.operationId} asks ${route.permission}`) }
-      : { status: 404, body: fail('not_found', 'no such record') }
-  }
-  try {
-    if (!await route.allowed(call)) {
-      return { status: 403, body: fail('forbidden', `${route.operationId} asks ${route.permission ?? route.alsoAllowed ?? 'what its contract says'}`) }
+  return ports().asTenant(tenant.id, async () => {
+    const caller = await callerIn(store, v, user?.id ?? null, tenant)
+    // View-as and impersonation are the host's session state, believed only beside the host's certificate.
+    const view = ports().identity.viewHeaders
+    const viewedAsId = host ? header(req, view.viewedAs.toLowerCase()) : undefined
+    const viewedAsName = host ? header(req, view.viewedAsName.toLowerCase()) : undefined
+    const actor: Actor = {
+      person: {
+        userId: user?.id ?? '',
+        name: user?.name ?? v.email,
+        impersonator: (host ? header(req, view.impersonator.toLowerCase()) : undefined) ?? null,
+        viewedAs: viewedAsId ? { userId: viewedAsId, name: viewedAsName ?? viewedAsId } : null,
+      },
     }
-    return await route.handle(call)
-  } catch (e) {
-    if (e instanceof BodyRefused) return { status: 400, body: fail('bad_request', e.message) }
-    throw e
-  }
+    const call: Asker = { store, tenant, caller, actor, params, query, body: parsed.body, raw: req.raw, headers: req.headers }
+    if (malformed) {
+      return route.permission && !may(caller, route.permission)
+        ? refusalOf(route)
+        : { status: 404, body: fail('not_found', 'no such record') }
+    }
+    try {
+      const reach = await route.reach(call)
+      if (reach === null) return refusalOf(route)
+      return await route.handle(Object.assign(call, { reach, holds: holdsOf(route, caller) }))
+    } catch (e) {
+      if (e instanceof BodyRefused) return { status: 400, body: fail('bad_request', e.message) }
+      throw e
+    }
+  })
 }
 
 function read(req: IncomingMessage): Promise<string | null> {

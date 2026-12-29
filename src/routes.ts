@@ -8,6 +8,8 @@ import type { Store } from './store'
 import type { Actor } from './ports'
 import type { Tenant } from './lib/tenant'
 import type { Caller } from './access'
+import type { Asker } from './reach'
+import type { Reach } from './reached'
 import type { RunName } from './runs'
 import { FAMILY_ROUTES } from './families'
 import { ENROLLMENT_ROUTES } from './enrollment'
@@ -64,6 +66,10 @@ export type Call = {
   /** The body as it arrived: PayPal's signature is over these bytes. */
   raw: string
   headers: IncomingHttpHeaders
+  /** What the caller reaches, as the route's `reach` answered it (a run's is its own, runs.ts). */
+  reach: Reach
+  /** Whether the caller also has one of the permissions the route names in `alsoAsks`; any other is an error. */
+  holds: (permission: Permission) => boolean
 }
 export type PersonCall = Call & { caller: Caller; actor: Actor }
 
@@ -74,16 +80,21 @@ export type Route = {
   summary: string
   /** The permission asked, as the contract states it; null when only `alsoAllowed` admits (the caller's own family). */
   permission: Permission | null
-  /** Who else may, in words, for the contract — the rule itself is in `allowed`. */
+  /** Who else may, in words, for the contract — the rule itself is in `reach`. */
   alsoAllowed?: string
   /** MARKED public-door: the host's certificate alone calls it, with no person; no permission or role. */
   publicDoor?: true
-  /** The runs (runs.ts) that may call it with the host's certificate and the run header, and no person. `allowed` is
-   *  never asked for a run: the handler limits what a run may ask. */
+  /** The runs (runs.ts) that may call it with the host's certificate and the run header, and no person. `reach` is
+   *  never asked for a run: what a run reaches stands beside its name (RUN_REACH). */
   runs?: readonly RunName[]
   /** A read that names the caller by the address the door verified and nothing else: admitted with no host user — the caller's userId is then '' and no act may be recorded. */
   addressOnly?: true
-  allowed: (c: PersonCall) => Promise<boolean>
+  /** Who may, and what they reach (reach.ts): null refuses, and the body does not run. */
+  reach: (c: Asker) => Promise<Reach | null>
+  /** The permissions the body shows more for. */
+  alsoAsks?: readonly Permission[]
+  /** What a refused person reads, where the operation has its own words. */
+  refusal?: string
   /** Path parameters that are not ids (anything but `slug` is a uuid unless named here). */
   textParams?: string[]
   /** The optional query parameters the operation reads, each with its schema; any other is ignored. */

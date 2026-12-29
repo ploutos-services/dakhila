@@ -2,7 +2,7 @@ import { db } from './db'
 import type { ENROLLMENT_STATUSES } from '../value-lists'
 import { now as hostNow } from './host'
 import { familyEnrollments, familyEnrollmentStudents, rosterEnrollments, rosterAvailableClasses } from '../tables'
-import { eq, and, inArray, isNull, isNotNull, sql } from 'drizzle-orm'
+import { eq, and, inArray, isNull, isNotNull } from 'drizzle-orm'
 
 export async function getEnrollment(tenantId: string, familyId: string, year: number) {
   const [row] = await db
@@ -48,23 +48,6 @@ export async function setEnrolledStudents(enrollmentId: string, tenantId: string
       )
     }
   })
-}
-
-// Returns a map of enrollmentId → student count.
-export async function countEnrolledStudents(enrollmentIds: string[]): Promise<Map<string, number>> {
-  if (enrollmentIds.length === 0) return new Map()
-  const rows = await db
-    .select({
-      enrollmentId: familyEnrollmentStudents.enrollmentId,
-      count: sql<number>`count(*)::int`,
-    })
-    .from(familyEnrollmentStudents)
-    .where(and(
-      inArray(familyEnrollmentStudents.enrollmentId, enrollmentIds),
-      isNull(familyEnrollmentStudents.droppedOutAt),
-    ))
-    .groupBy(familyEnrollmentStudents.enrollmentId)
-  return new Map(rows.map(r => [r.enrollmentId, r.count]))
 }
 
 export async function setEnrollmentStatus(tenantId: string, enrollmentId: string, status: typeof ENROLLMENT_STATUSES[number]): Promise<void> {

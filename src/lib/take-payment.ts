@@ -59,6 +59,14 @@ export async function bookOnce(book: (tx: Tx) => Promise<boolean>): Promise<bool
   }
 }
 
+/** Why money typed by hand is not booked, or null. It is above zero, and it carries what makes a repeat of it known: the
+ *  key made when its form was opened, or a reference no other payment has (a Zelle's or PayPal's; never a cheque's number). */
+export function typedMoneyRefusal(amount: number, key: { requestKey: string | null | undefined; reference: string | null }): string | null {
+  if (!Number.isFinite(amount) || !(amount > 0)) return 'Enter an amount greater than zero.'
+  if (!key.requestKey && !key.reference?.trim()) return 'Nothing was booked: the request names neither its form (requestKey) nor a reference, so sending it twice would book it twice.'
+  return null
+}
+
 /** Keep a payment as its source named it, through `tx`; null when it is kept already, and its record id goes with it. */
 export async function keepPayment(tx: Tx, payment: Omit<typeof incomingPayments.$inferInsert, 'id'>): Promise<string | null> {
   const id = await birthId(tx, 'incoming_payment', payment.tenantId)
@@ -74,7 +82,7 @@ export async function keepPayment(tx: Tx, payment: Omit<typeof incomingPayments.
 }
 
 /** Thrown inside a booking's transaction, so that what it wrote is undone. */
-export class NotTaken extends Error {
+class NotTaken extends Error {
   constructor(readonly what: 'payment' | 'donation') { super(`the ${what} is no longer waiting`) }
 }
 

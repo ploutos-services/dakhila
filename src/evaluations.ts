@@ -1,6 +1,7 @@
-// THE EVALUATIONS BOARD: its two reads and its two acts (lib/roster-evaluations-board.ts, roster-evaluation-writes.ts,
-// roster-swap.ts), asked placement.read or placement.write. An act's refusal comes back in its own words.
-import { may } from './access'
+// EVALUATIONS (lib/roster-evaluations-board.ts, roster-evaluation-writes.ts, roster-swap.ts). A teacher writes and reads
+// those of the classes they teach; the school's board, an approval and a return are the principal's (placement.approve).
+// An act's refusal comes back in its own words.
+import { asks, classTeacher, evaluationReader, signedIn } from './reach'
 import type { PersonCall, Route } from './routes'
 import { badRequest, field, notFound, ok, refused, S } from './op'
 import { saveEvaluationAct } from './lib/evaluation-save'
@@ -14,6 +15,7 @@ import { tenantRules } from './lib/rules-context'
 import { familyIdOfAddress, familyMembers, submittedEvaluationsOf } from './lib/family-evals'
 import { evaluationBoard } from './lib/viewer-summaries'
 const T = '/v1/tenants/{slug}/roster/evaluations'
+const TEACHER = 'a current teacher, for a class they teach'
 
 function yearOf(s: string): number | null {
   const y = parseInt(s)
@@ -23,9 +25,9 @@ function yearOf(s: string): number | null {
 export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/save`, operationId: 'evaluation.save',
-    summary: "A teacher's evaluation of a student in a class saved as a draft and, with `submit`, submitted once complete — the student moved from a standby class to the recommended one when enrolled there; `saved` says whether the draft was written, and a submit refused after the save says so in its words.",
-    permission: 'placement.write',
-    allowed: async c => may(c.caller, 'placement.write'),
+    summary: "A teacher's evaluation of a student in a class saved as a draft and, with `submit`, submitted once complete; one already submitted is refused until it is returned — the student moved from a standby class to the recommended one when enrolled there; `saved` says whether the draft was written, and a submit refused after the save says so in its words.",
+    permission: 'placement.approve', alsoAsks: ['placement.write'], alsoAllowed: TEACHER,
+    reach: classTeacher('placement.write', c => field.strOrNull(c.body, 'classId')),
     request: S.obj({
       classId: S.uuid, studentId: S.uuid, year: S.num, responses: S.row("criterion to a value of the school's evaluation scale"),
       recommendedCourseId: S.nullable(S.uuid), teacherCommentCode: S.nullable(S.num), internalNotes: S.nullable(S.str), submit: S.bool,
@@ -46,9 +48,8 @@ export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/year/{year}/status`, operationId: 'evaluation.status',
     summary: "Each language classroom's evaluation status for the year: its classes, teachers, enrolled and submitted counts, and who is pending or returned.",
-    permission: 'placement.read',
+    ...asks('placement.approve'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'placement.read'),
     response: S.list(S.row('a classroom\'s evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus)')),
     handle: async c => {
       const year = yearOf(c.params.year)
@@ -59,9 +60,8 @@ export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/year/{year}/board`, operationId: 'evaluation.board',
     summary: "The evaluations board for the year as the principal reads it, in one answer. It holds the language classrooms with work outstanding (`pending`) and those done (`done`), with the year's class count, the outstanding students (pending and returned) and the done classes' enrolled students. It also holds the language updates, pending first and then approved, each by current class code, with how many are pending, how many of those are incomplete and how many are approved.",
-    permission: 'placement.read',
+    ...asks('placement.approve'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'placement.read'),
     response: S.obj({
       classes: S.num,
       pending: S.list(S.row('a classroom\'s evaluation status (src/lib/roster-evaluations-board.ts ClassEvalStatus)')),
@@ -83,9 +83,8 @@ export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/year/{year}/language-updates`, operationId: 'evaluation.languageUpdates',
     summary: "The year's submitted language recommendations awaiting, or past, the principal's approval.",
-    permission: 'placement.read',
+    ...asks('placement.approve'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'placement.read'),
     response: S.list(S.row('a language update (src/lib/roster-evaluations-board.ts LanguageUpdate)')),
     handle: async c => {
       const year = yearOf(c.params.year)
@@ -97,7 +96,7 @@ export const EVALUATION_ROUTES: Route[] = [
     method: 'GET', path: `${T}/mine`, operationId: 'evaluation.mine',
     summary: "The family view of evaluation reports: the family of the person whose address is the one the caller signed in with (null when none), every live member of it, and the members' submitted evaluations with each one's class, by year.",
     permission: null, alsoAllowed: "the caller's own family: the person whose address is the one they signed in with, and that person's family",
-    allowed: async () => true,
+    reach: signedIn,
     response: S.obj({
       familyId: S.nullable(S.uuid),
       members: S.list(S.row('a family member (src/lib/family-evals.ts familyMembers)')),
@@ -114,8 +113,8 @@ export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/classes/{classId}/form`, operationId: 'evaluation.classForm',
     summary: "What a teacher evaluates a class with: the class and its course fields, its level's template sections, the comment codes, the courses a teacher may recommend, the class's live students and their saved evaluations (src/lib/roster-evaluation.ts EvaluationForm).",
-    permission: 'placement.read',
-    allowed: async c => may(c.caller, 'placement.read'),
+    permission: 'placement.approve', alsoAsks: ['placement.read'], alsoAllowed: TEACHER,
+    reach: classTeacher('placement.read', c => c.params.classId),
     response: S.row('the evaluation form (src/lib/roster-evaluation.ts EvaluationForm)'),
     handle: async c => {
       const form = await evaluationForm(c.tenant.id, c.params.classId)
@@ -125,9 +124,8 @@ export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/year/{year}/submitted`, operationId: 'evaluation.submittedIds',
     summary: "The ids of the year's submitted evaluations — what the reports to families are sent for.",
-    permission: 'placement.read',
+    ...asks('placement.approve'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'placement.read'),
     response: S.list(S.uuid),
     handle: async c => {
       const year = yearOf(c.params.year)
@@ -137,9 +135,9 @@ export const EVALUATION_ROUTES: Route[] = [
   },
   {
     method: 'GET', path: `${T}/{id}/target`, operationId: 'evaluation.target',
-    summary: "One evaluation as its page, PDF and report email show it: the student, parents, the family's recipients, the teacher, the class and recommendation, the template's criteria rated, the comment (src/lib/eval-data.ts EvalEmailTarget, the PDF's logo left to the caller); whether the caller is of the student's family; whether that family is enrolled for the enrollment year; the language-approval time; and the internal notes, to a placement.write caller only.",
-    permission: 'placement.read', alsoAllowed: "the evaluated student's family: the caller's person shares the student's family, matched by the address they signed in with",
-    allowed: async c => may(c.caller, 'placement.read') || (!!c.caller && (await evaluationFamilyMayView(c.tenant.id, c.params.id, c.caller.email)) !== false),
+    summary: "One evaluation as its page, PDF and report email show it: the student, parents, the family's recipients, the teacher, the class and recommendation, the template's criteria rated, the comment (src/lib/eval-data.ts EvalEmailTarget, the PDF's logo left to the caller); whether the caller is of the student's family; whether that family is enrolled for the enrollment year; the language-approval time; and the internal notes, to a teacher of the class and the principal only.",
+    permission: 'placement.approve', alsoAsks: ['placement.read'], alsoAllowed: "a current teacher of the evaluated class; and the evaluated student's family: the caller's person shares the student's family, matched by the address they signed in with",
+    reach: evaluationReader,
     response: S.obj({
       target: S.row('the evaluation (src/lib/eval-data.ts EvalEmailTarget, pdfData without logoPath)'),
       family: S.bool, familyEnrolled: S.bool, languageApprovedAt: S.nullable(S.str), internalNotes: S.nullable(S.str),
@@ -155,15 +153,14 @@ export const EVALUATION_ROUTES: Route[] = [
         family: (await evaluationFamilyMayView(c.tenant.id, c.params.id, caller.email)) === true,
         familyEnrolled: target.familyId ? await familyEnrolledIn(c.tenant.id, target.familyId, await enrollmentYearOf(c.tenant.id)) : false,
         languageApprovedAt: status.languageApprovedAt ? status.languageApprovedAt.toISOString() : null,
-        internalNotes: may(caller, 'placement.write') ? status.internalNotes : null,
+        internalNotes: c.reach === 'all' || c.reach.taught.size > 0 ? status.internalNotes : null,
       })
     },
   },
   {
     method: 'POST', path: `${T}/{id}/approve-language`, operationId: 'evaluation.approveLanguage',
     summary: "A submitted evaluation's language recommendation approved; a student in a standby class next year is moved to the recommended class first.",
-    permission: 'placement.write',
-    allowed: async c => may(c.caller, 'placement.write'),
+    ...asks('placement.approve'),
     response: S.obj({}),
     handle: async c => {
       const ev = await submittedEvaluation(c.tenant.id, c.params.id)
@@ -177,8 +174,7 @@ export const EVALUATION_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/{id}/return`, operationId: 'evaluation.return',
     summary: 'An evaluation sent back to its teacher, unsubmitted; refused once its language is approved.',
-    permission: 'placement.write',
-    allowed: async c => may(c.caller, 'placement.write'),
+    ...asks('placement.approve'),
     response: S.obj({}),
     handle: async c => {
       const ev = await evaluationApproval(c.tenant.id, c.params.id)

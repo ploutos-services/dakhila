@@ -6,7 +6,7 @@ import type { Store } from '../store'
 import type { Actor } from './outward-act'
 import {
   familyEnrollments, cashEnrollmentPayments, PAYMENT_CHARACTER_TUITION,
-  rosterDonations, incomingPayments,
+  rosterDonations, incomingPayments, eventPayments,
 } from '../tables'
 import { createOrder, captureOrder } from './paypal'
 import { orderTotal, settleApprovedOrder } from './paypal-checkout'
@@ -49,6 +49,16 @@ export async function enrollmentOrder(tenantId: string, enrollmentId: string, sh
   return answer(200, { orderId: order.id, net })
 }
 
+/** Whether an event payment or a donation started this order. */
+async function orderOfAnother(tenantId: string, orderId: string): Promise<boolean> {
+  const [event] = await db.select({ id: eventPayments.id }).from(eventPayments)
+    .where(and(eq(eventPayments.tenantId, tenantId), eq(eventPayments.paypalOrderId, orderId))).limit(1)
+  if (event) return true
+  const [donation] = await db.select({ id: rosterDonations.id }).from(rosterDonations)
+    .where(and(eq(rosterDonations.tenantId, tenantId), eq(rosterDonations.paypalOrderId, orderId))).limit(1)
+  return !!donation
+}
+
 // ── capture-order ─────────────────────────────────────────────────────────────────────────────────────────────────
 // THE CREDIT-CARD FEE IS SHOWN BEFORE IT IS CHARGED. An approved
 // order paid by a credit card is not captured on the first call: the answer is the fee and the total, and the reader
@@ -56,8 +66,10 @@ export async function enrollmentOrder(tenantId: string, enrollmentId: string, sh
 // the one reckoned here is added to the order and captured. Any other card, and every PayPal-wallet payment, is
 // captured at the enrollment amount at once.
 export async function captureEnrollmentOrder(
-  tenantId: string, userId: string, enrollmentId: string, orderId: string, acceptedTotal: unknown, actor: Actor, store: Store = db,
+  tenantId: string, userId: string, enrollmentId: string, orderId: string, acceptedTotal: unknown, actor: Actor,
 ): Promise<DoorAnswer> {
+  // An event's order and a donation's are stamped on their own rows: neither is tuition, whoever sends its number here.
+  if (await orderOfAnother(tenantId, orderId)) return answer(400, { error: 'This order was started for something else. Nothing was charged.' })
   // The quote, the refusals and the capture are the one checkout (paypal-checkout.ts); this books the rows.
   const settled = await settleApprovedOrder(tenantId, orderId, acceptedTotal, actor)
   if (settled.kind === 'quote') return answer(200, { quote: true, amount: settled.amount, fee: settled.fee, total: settled.total })

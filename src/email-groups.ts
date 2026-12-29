@@ -1,7 +1,7 @@
 // THE MAIL GROUPS: the addresses the named recipient groups resolve to — the governing body where the
 // school names one, this session's teachers and enrolled students and their parents, whole or by one of the school's
 // languages, asked email.write.
-import { may } from './access'
+import { asks } from './reach'
 import type { Route } from './routes'
 import { badRequest, ok, S } from './op'
 import { resolveAllEmails } from './lib/email-groups'
@@ -12,9 +12,8 @@ export const EMAIL_GROUP_ROUTES: Route[] = [
   {
     method: 'GET', path: '/v1/tenants/{slug}/roster/email-groups', operationId: 'emailGroup.addresses',
     summary: "Every address the named recipient groups resolve to, once each — `groups` is a comma-separated list of group names: enrolled-students, enrolled-parents, teachers, the school's governing body where its rules name one, and enrolled-parents-{language} and teachers-{language} for each of the school's languages.",
-    permission: 'email.write',
+    ...asks('email.write'),
     query: { groups: S.str },
-    allowed: async c => may(c.caller, 'email.write'),
     response: S.list(S.str),
     handle: async c => {
       const groups = (c.query.groups ?? '').split(',').map(g => g.trim()).filter(Boolean)

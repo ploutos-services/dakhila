@@ -5,7 +5,7 @@ import { birthId } from './registry-id'
 import { eq, and, isNull, or, sql } from 'drizzle-orm'
 
 export type { Person, RelatedPerson } from './genealogy-types'
-export { displayName, siblingOrder } from './genealogy-types'
+
 import type { Person, RelatedPerson } from './genealogy-types'
 
 export async function getPersonByEmail(tenantId: string, email: string): Promise<Person | null> {
@@ -36,7 +36,7 @@ export async function getPersonById(tenantId: string, id: string): Promise<Perso
 }
 
 export type { Relationship } from './genealogy-types'
-export { hasActiveSpouse } from './genealogy-types'
+
 import type { Relationship } from './genealogy-types'
 
 export async function getAllRelationshipsByTenant(tenantId: string): Promise<Relationship[]> {
@@ -51,6 +51,12 @@ export async function getAllRelationshipsByTenant(tenantId: string): Promise<Rel
     })
     .from(personRelationships)
     .where(eq(personRelationships.tenantId, tenantId))
+}
+
+/** Whether the tenant keeps a family tree: a relationship is recorded. A school's families are rows of their own. */
+export async function keepsATree(tenantId: string): Promise<boolean> {
+  const [any] = await db.select({ id: personRelationships.id }).from(personRelationships).where(eq(personRelationships.tenantId, tenantId)).limit(1)
+  return !!any
 }
 
 // Returns the set of person IDs that constitute the direct family of a given person:

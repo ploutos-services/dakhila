@@ -11,6 +11,7 @@ describe('a refund amount', () => {
     expect(refundAmountRefusal(0.5, 1.52, m)).toBeNull()
     expect(refundAmountRefusal(500, 52.53, m)).toMatch(/At most 52,53 €/)
     expect(refundAmountRefusal(0, 10, m)).toMatch(/greater than zero/)
+    for (const plain of [19.99, 4.35, 8.2, 0.29, 1.1]) expect(refundAmountRefusal(plain, 52.53, m)).toBeNull()
     expect(refundAmountRefusal(1.005, 10, m)).toMatch(/two decimal places/)
   })
 })

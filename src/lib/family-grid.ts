@@ -13,6 +13,7 @@
  * Pure: the builder (family-classes-build.ts) hands in the card already resolved to names,
  * columns and links; this file renders.
  */
+import { html, joined, type Html } from './html-escape'
 import { longDayWords } from './zoned'
 
 export type GridColumn = 'board' | 'language' | 'culture'
@@ -33,7 +34,7 @@ export type GridCell = {
 }
 
 /** The box's words for a class — its short code. */
-export function cellLabel(c: GridCell): string {
+function cellLabel(c: GridCell): string {
   return c.className
 }
 
@@ -89,6 +90,7 @@ function columns(g: Pick<FamilyGrid, 'boardName' | 'departmentWords'>): { key: G
  * school day "The school starts <start date>", after it "The school has already started"; then
  * either "Congratulations, you are fully set up" or "We have <n> action items for your Google
  * Classroom setup". The school's name is the grid's (`schoolName`, the host's name word for the tenant).
+ * @public a host calls it
  */
 export function gridOpening(g: FamilyGrid): string[] {
   const n = gridProblems(g).length
@@ -100,22 +102,23 @@ export function gridOpening(g: FamilyGrid): string[] {
   return lines
 }
 
-/** The opening as one HTML paragraph. */
-export function gridOpeningHtml(g: FamilyGrid): string {
-  return `<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#1f2937;">${gridOpening(g).map(esc).join(' ')}</p>`
+/** The opening as one HTML paragraph. @public a host calls it */
+export function gridOpeningHtml(g: FamilyGrid): Html {
+  return html`<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#1f2937;">${gridOpening(g).join(' ')}</p>`
 }
 
 /**
  * The one line between the opening and the grid: a family with a missing address adds it after
  * signing in and joins from there, so the line gives the roster's link and claims nothing about
  * what the family sees there.
+ * @public a host calls it
  */
-export function gridRosterLine(g: FamilyGrid): { text: string; html: string } {
-  if (!g.rosterUrl) return { text: '', html: '' }
+export function gridRosterLine(g: FamilyGrid): { text: string; html: Html | null } {
+  if (!g.rosterUrl) return { text: '', html: null }
   const host = g.rosterUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')
   return {
     text: `Sign in at ${g.rosterUrl} to add addresses and join your classrooms.`,
-    html: `Sign in at <a href="${esc(g.rosterUrl)}" style="color:${g.colour};">${esc(host)}</a> to add addresses and join your classrooms.`,
+    html: html`Sign in at <a href="${g.rosterUrl}" style="color:${g.colour};">${host}</a> to add addresses and join your classrooms.`,
   }
 }
 
@@ -123,6 +126,7 @@ export function gridRosterLine(g: FamilyGrid): { text: string; html: string } {
  * The account check before joining: before joining a classroom, make sure the correct
  * address is signed in, by looking at the top right of the classroom screen. Google joins whichever account is signed in, so a family member on the wrong
  * one lands in the class as somebody else. Said only when the grid has something to join.
+ * @public a host calls it
  */
 export function gridAccountCheck(g: FamilyGrid): string {
   const anyJoin = g.members.some(m => Object.values(m.cells).some(cells => cells.some(c => c.state === 'join')))
@@ -135,6 +139,7 @@ export function gridAccountCheck(g: FamilyGrid): string {
  * The greeting: the people on the To line, first names with one or two last names, more
  * personal than "Dear Parents". One shared last name is said once — "Dear Ann and Bob Example,";
  * different ones each go with their own first name — "Dear Ann Example and Bob Sample,".
+ * @public a host calls it
  */
 export function gridGreeting(g: FamilyGrid): string {
   const people = g.greetingNames
@@ -144,14 +149,9 @@ export function gridGreeting(g: FamilyGrid): string {
   return `Dear ${andList(people.map(p => (p.last ? `${p.first} ${p.last}` : p.first)))},`
 }
 
-/** The subject is a label, not a sentence. */
+/** The subject is a label, not a sentence. @public a host calls it */
 export function gridSubject(g: FamilyGrid): string {
   return `Classroom setup — ${g.schoolYear}`
-}
-
-/** True when nothing in the grid needs doing. */
-export function gridAllGood(g: FamilyGrid): boolean {
-  return gridProblems(g).length === 0
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -164,12 +164,13 @@ function andList(names: string[]): string {
  * enumeration except someone in a classroom the roster does not place them in: removing them is an
  * administrative task, not the family's. Something to do is a class to join; someone in an additional class is a
  * different problem and does not count towards it.
+ * @public a host calls it
  */
 export function gridToDoCount(g: FamilyGrid): number {
   return gridProblems(g).length - g.unexpected.length
 }
 
-/** The short enumeration, one line per problem. */
+/** The short enumeration, one line per problem. @public a host calls it */
 export function gridProblems(g: FamilyGrid): string[] {
   const out: string[] = []
   for (const m of g.members.filter(m => m.flag === 'no-email')) out.push(`${m.name}: no email address`)
@@ -191,7 +192,9 @@ export function gridProblems(g: FamilyGrid): string[] {
 
 /** The problems as they are LISTED: one line per person, their joins joined with "; " — one line for
  *  one person, since there is horizontal space. gridProblems stays one entry per join, so every
- *  count built on it is unchanged. */
+ *  count built on it is unchanged.
+ * @public a host calls it
+ */
 export function gridProblemLines(g: FamilyGrid): string[] {
   const out: string[] = []
   for (const m of g.members.filter(m => m.flag === 'no-email')) out.push(`${m.name}: no email address`)
@@ -207,11 +210,6 @@ export function gridProblemLines(g: FamilyGrid): string[] {
   }
   for (const u of g.unexpected) out.push(`${u.email}: in ${u.className}, not on the roster`)
   return out
-}
-
-function esc(s: string): string {
-  // Quotes too: esc's output also goes inside title="…" and href="…".
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
 }
 
 // The name column reads left; every status box is centred.
@@ -244,40 +242,35 @@ const GOOD_BG = 'background:#dcfce7;'
 const JOIN_BG = 'background:#fef3c7;'
 
 // A Meet link wears the camera glyph; its title says what it opens.
-function meetHtml(c: GridCell): string {
-  return c.meetUrl ? ` <a href="${esc(c.meetUrl)}" title="${esc(`Google Meet for ${c.className}`)}" style="text-decoration:none;">&#127909;</a>` : ''
+function meetHtml(c: GridCell): Html | null {
+  return c.meetUrl ? html` <a href="${c.meetUrl}" title="${`Google Meet for ${c.className}`}" style="text-decoration:none;">&#127909;</a>` : null
 }
 
-function cellHtml(c: GridCell, colour: string): string {
-  const tip = esc(cellTip(c))
+function cellHtml(c: GridCell, colour: string): Html {
+  const tip = cellTip(c)
   const link = c.state === 'good'
     ? (c.classroomUrl
-        ? `<a href="${esc(c.classroomUrl)}" title="${tip}" style="color:#1f2937;text-decoration:none;">${esc(cellLabel(c))}</a>`
-        : `<span title="${tip}" style="color:#1f2937;">${esc(cellLabel(c))}</span>`)
+        ? html`<a href="${c.classroomUrl}" title="${tip}" style="color:#1f2937;text-decoration:none;">${cellLabel(c)}</a>`
+        : html`<span title="${tip}" style="color:#1f2937;">${cellLabel(c)}</span>`)
     : (c.joinUrl
-        ? `<a href="${esc(c.joinUrl)}" title="${tip}" style="color:${colour};">Join ${esc(cellLabel(c))}</a>`
-        : `<span title="${tip}">Join ${esc(cellLabel(c))}</span>`)
-  return link + meetHtml(c)
+        ? html`<a href="${c.joinUrl}" title="${tip}" style="color:${colour};">Join ${cellLabel(c)}</a>`
+        : html`<span title="${tip}">Join ${cellLabel(c)}</span>`)
+  return html`${link}${meetHtml(c)}`
 }
 
-function cellTd(_key: GridColumn, cells: GridCell[], colour: string): string {
-  if (cells.length === 0) return `<td style="${TD}"></td>`
+function cellTd(_key: GridColumn, cells: GridCell[], colour: string): Html {
+  if (cells.length === 0) return html`<td style="${TD}"></td>`
   const style = cells.some(c => c.state === 'join') ? JOIN_BG : GOOD_BG
-  return `<td style="${TD}${style}">${cells.map(c => cellHtml(c, colour)).join('<br>')}</td>`
+  return html`<td style="${TD}${style}">${joined(cells.map(c => cellHtml(c, colour)), html`<br>`)}</td>`
 }
 
 /** The long words for a member standing on a shared address — the email hover and the screen tooltip. */
-export function gridCollisionTip(name: string, g: FamilyGrid): string {
+function gridCollisionTip(name: string, g: FamilyGrid): string {
   const mine = g.collisions.find(c => c.name === name)
   if (!mine) return ''
   const others = g.collisions.filter(c => c.email === mine.email && c.name !== name).map(c => c.name)
   const whose = mine.lender ? `${mine.lender}'s address, ${mine.email}` : mine.email
   return `${name} and ${andList(others)} both use ${whose}. One address can stand for only one student, so each needs their own.`
-}
-
-/** The long words for a member's name box. */
-export function gridNameTip(m: GridMember, g: FamilyGrid): string {
-  return nameTip(m, g)
 }
 
 function nameTip(m: GridMember, g: FamilyGrid): string {
@@ -289,23 +282,23 @@ function nameTip(m: GridMember, g: FamilyGrid): string {
 /** The block for the bottom of the email: grid, then the enumeration. */
 // NO SPACE ABOVE OR BELOW THE TABLE (vertical space is at a premium) — screen
 // and email alike, since both show this HTML.
-export function familyGridHtml(g: FamilyGrid): string {
+export function familyGridHtml(g: FamilyGrid): Html {
   // The first header is "Family", not the family's name.
   const TH = th(g.colour)
-  const head = `<tr><th style="${TH}${LEFT}">Family</th>${columns(g).map(c => `<th style="${TH}">${esc(c.label)}</th>`).join('')}</tr>`
-  const body = g.members.map(m => `<tr><td style="${TD}${LEFT}${m.flag ? FLAG : ''}"${m.flag ? ` title="${esc(nameTip(m, g))}"` : ''}>${esc(m.name)}</td>${
-    KEYS.map(key => cellTd(key, m.cells[key], g.colour)).join('')}</tr>`).join('')
+  const head = html`<tr><th style="${TH}${LEFT}">Family</th>${columns(g).map(c => html`<th style="${TH}">${c.label}</th>`)}</tr>`
+  const body = g.members.map(m => html`<tr><td style="${TD}${LEFT}${m.flag ? FLAG : ''}"${m.flag ? html` title="${nameTip(m, g)}"` : null}>${m.name}</td>${
+    KEYS.map(key => cellTd(key, m.cells[key], g.colour))}</tr>`)
   const problems = gridProblemLines(g)
   const list = problems.length
-    ? `<ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.5;color:#1f2937;">${problems.map(p => `<li>${esc(p)}</li>`).join('')}</ol>`
-    : `<p style="margin:0;font-size:14px;color:#1f2937;">All good.</p>`
-  return `<hr style="border:none;border-top:1px solid #d1d5db;margin:0;">
+    ? html`<ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.5;color:#1f2937;">${problems.map(p => html`<li>${p}</li>`)}</ol>`
+    : html`<p style="margin:0;font-size:14px;color:#1f2937;">All good.</p>`
+  return html`<hr style="border:none;border-top:1px solid #d1d5db;margin:0;">
 <table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:0;">
 <thead>${head}</thead><tbody>${body}</tbody></table>
 ${list}`
 }
 
-/** The same block for text/plain. */
+/** The same block for text/plain. @public a host calls it */
 export function familyGridText(g: FamilyGrid): string {
   const cellText = (_key: GridColumn, cells: GridCell[]) => cells.map(c =>
     (c.state === 'good' ? cellLabel(c) : `Join ${cellLabel(c)}`) + (c.meetUrl ? ` (Meet ${c.meetUrl})` : '')).join(' + ')

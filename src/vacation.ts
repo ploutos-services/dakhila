@@ -1,7 +1,7 @@
 // TEACHER VACATIONS: the principal's and the teacher's own, their reads and their one act (lib/roster-teacher-vacation.ts,
 // teacher-vacation-mark.ts). The principal's ask roster.write; the teacher's own ask that the caller be a teacher this
 // school year (selfOf), found by the address they signed in with, so a mark lands only on their own row.
-import { may } from './access'
+import { asks, signedIn } from './reach'
 import type { PersonCall, Route } from './routes'
 import { badRequest, field, notFound, ok, refused, result, S } from './op'
 import { academicYearOf } from './lib/year-context'
@@ -29,10 +29,9 @@ export const VACATION_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/{year}`, operationId: 'vacation.principal',
     summary: "The principal's view of a school year's vacation marks: each mark with the classes that teacher covers (and whether any teacher is left for each), the school days, the standby teachers per department, the year's teachers, and — for `teacher`, when a teacher this year — that teacher's marks.",
-    permission: 'roster.write',
+    ...asks('roster.write'),
     textParams: ['year'],
     query: { teacher: S.str },
-    allowed: async c => may(c.caller, 'roster.write'),
     response: S.obj({
       rows: S.list(S.row('a coverage row (src/lib/roster-teacher-vacation.ts CoverageRow)')),
       days: DAYS,
@@ -57,9 +56,8 @@ export const VACATION_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/teachers/{id}/{date}`, operationId: 'vacation.setFor',
     summary: "One school day marked away (or not) for a teacher of this school year, by the principal on their behalf.",
-    permission: 'roster.write',
+    ...asks('roster.write'),
     textParams: ['date'],
-    allowed: async c => may(c.caller, 'roster.write'),
     request: S.obj({ away: S.bool }),
     response: S.obj({}),
     handle: async c => {
@@ -75,7 +73,7 @@ export const VACATION_ROUTES: Route[] = [
     summary: "The caller's own vacation marks for a school year and the year's school days. 404 when the caller is not a teacher this year.",
     permission: null, alsoAllowed: SELF,
     textParams: ['year'],
-    allowed: async () => true,
+    reach: signedIn,
     response: S.obj({ days: DAYS, marks: S.list(S.date) }),
     handle: async c => {
       const year = yearOf(c.params.year)
@@ -91,7 +89,7 @@ export const VACATION_ROUTES: Route[] = [
     summary: "One school day marked away (or not) for the caller, a teacher this school year.",
     permission: null, alsoAllowed: SELF,
     textParams: ['date'],
-    allowed: async () => true,
+    reach: signedIn,
     request: S.obj({ away: S.bool }),
     response: S.obj({}),
     handle: async c => {

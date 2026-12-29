@@ -44,7 +44,7 @@ export function historyOrder(personIds: string[], members: { id: string; role: s
   })
 }
 
-/** The key the family page groups a teacher's classes by: the person and the Google classroom, or the class alone. */
+/** The key the family page groups a teacher's classes by: the person and the Google classroom, or the class alone. @public a host calls it */
 export function roomKey(c: { personId: string; classroomCourseId: string | null; classId: string }): string {
   return `${c.personId}|${c.classroomCourseId ?? `class:${c.classId}`}`
 }

@@ -12,7 +12,8 @@ import { db } from './db'
 import { eventPeople, events, persons } from '../tables'
 import { academicYearOf } from './year-context'
 import { familyRecipientPeople } from './family-recipients'
-import { smsPreferenceBlock, type Block } from './sms-preference-block'
+import type { BlockFacts } from './sms-block-words'
+import { smsPreferenceBlock } from './sms-preference-block'
 import type { Tenant } from './tenant'
 import { schoolBoardCourseId, classroomLinks } from './classroom-links'
 import { getTenantById } from './tenant'
@@ -29,7 +30,7 @@ const TIME = /^\d{2}:\d{2}$/
 // The days and their words are rehearsal-words.ts; the calendar write is rehearsal-calendar.ts; the three mails are the
 // host's jobs. Re-exported here for the callers that name them from this file.
 export { longDate, nextRehearsalDay, performanceDayAfter, when } from './rehearsal-words'
-export { syncCalendar } from './rehearsal-calendar'
+
 
 // ── Setting one up ──────────────────────────────────────────────────────────
 
@@ -106,7 +107,7 @@ export type RehearsalFacts = { rehearsal: Rehearsal; list: string; tasks: TaskNo
 
 /** One family's share of a mail, as the roster gives it: which of the children asked about are its, its `event`
  *  addresses, whose they are, and the texting block for them. */
-export type MailFamily = { familyId: string; childIds: string[]; to: string[]; people: string[]; block: Block | null }
+export type MailFamily = { familyId: string; childIds: string[]; to: string[]; people: string[]; block: BlockFacts | null }
 
 /** What a rehearsal's mails read: the mails are the host's
  *  jobs, and the roster API answers these reads for them, as RehearsalWrites makes their writes. */

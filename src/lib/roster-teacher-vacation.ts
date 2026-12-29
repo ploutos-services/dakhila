@@ -9,7 +9,7 @@
 import { db } from './db'
 import { courseRules, nameOrder } from './rules-context'
 import { rosterTeacherUnavailability, rosterEvents, rosterTeachers, rosterAvailableClasses, rosterCourseCatalog, persons } from '../tables'
-import { and, eq, gte, lte, sql, asc, isNull, inArray } from 'drizzle-orm'
+import { and, eq, gte, lte, sql, asc, isNull } from 'drizzle-orm'
 import { schoolYearBounds } from './years'
 import { yearRules } from './year-context'
 
@@ -77,7 +77,7 @@ export async function getTeacherVacations(
 }
 
 // Every teacher's marks for the school year — the principal's view.
-export async function getAllTeacherVacations(
+async function getAllTeacherVacations(
   tenantId: string, startYear: number
 ): Promise<TeacherVacationRow[]> {
   const { startDate, endDate } = schoolYearBounds(await yearRules(tenantId), startYear)
@@ -109,32 +109,6 @@ export async function getAllTeacherVacations(
     date: r.date,
     weekNumber: weekByDate.get(r.date) ?? null,
   }))
-}
-
-// Marks by date for a set of dates — lets a reader of the year's teachers show upcoming absences without a second
-// bespoke query shape.
-export async function getVacationsByDate(
-  tenantId: string, dates: string[]
-): Promise<Map<string, string[]>> {
-  if (dates.length === 0) return new Map()
-  const rows = await db
-    .select({
-      date: rosterTeacherUnavailability.date,
-      firstName: persons.firstName,
-      lastName: persons.lastName,
-    })
-    .from(rosterTeacherUnavailability)
-    .innerJoin(persons, eq(persons.id, rosterTeacherUnavailability.personId))
-    .where(and(
-      eq(rosterTeacherUnavailability.tenantId, tenantId),
-      inArray(rosterTeacherUnavailability.date, dates),
-    ))
-  const out = new Map<string, string[]>()
-  for (const r of rows) {
-    const name = [r.firstName, r.lastName].filter(Boolean).join(' ')
-    out.set(r.date, [...(out.get(r.date) ?? []), name])
-  }
-  return out
 }
 
 // The teacher's own vacation surface is gated by the roster API (vacation.mine, vacation.setMine): the caller

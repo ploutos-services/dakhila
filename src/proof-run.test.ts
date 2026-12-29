@@ -3,9 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // The run `proof`: the host's proof certificate, on a synthetic
 // tenant only, may call proof.roundTrip: a mark written, read back and deleted. Nothing else may name the run, the
 // proof's certificate names no other run, and no person may call the operation.
-const w = vi.hoisted(() => ({ marks: new Map<string, string>(), n: 0 }))
+const w = vi.hoisted(() => ({ marks: new Map<string, string>(), n: 0, servedFor: null as string | null, outside: 0 }))
 vi.mock('./store', () => ({
   store: () => {
+    if (w.servedFor === null) w.outside++
     // A stand-in store holding marks by id; each query is its own call, as the handler makes them.
     let last: 'insert' | 'select' | 'delete' = 'select'
     let tenant = ''
@@ -38,8 +39,12 @@ const TENANTS: Record<string, unknown> = {
 }
 const parts = (s: string) => /^CN=([a-z-]+)@([a-z]+)$/.exec(s) ?? (() => { throw new Error('unreadable') })()
 beforeEach(() => {
-  w.marks.clear(); w.n = 0
+  w.marks.clear(); w.n = 0; w.servedFor = null; w.outside = 0
   usePorts({
+    asTenant: async (id: string, work: () => Promise<unknown>) => {
+      w.servedFor = id
+      try { return await work() } finally { w.servedFor = null }
+    },
     identity: {
       issuer: 'https://door.test', callerClient: 'host', hostApplication: 'host', proofApplication: 'host-proof',
       certificateHeader: 'X-Client-Identity', runHeader: 'X-Host-Run',
@@ -59,6 +64,7 @@ describe('the run proof', () => {
   it("the proof's certificate writes, reads back and deletes a mark on the synthetic tenant", async () => {
     expect(await call('synthetic', 'CN=host-proof@test')).toMatchObject({ status: 200, body: { readBack: true, deleted: true } })
     expect(w.marks.size).toBe(0)
+    expect(w.outside).toBe(0) // the store is taken only inside the tenant's own work
   })
   it('a tenant that is not synthetic is refused, and nothing is written', async () => {
     expect((await call('school', 'CN=host-proof@test')).status).toBe(403)
@@ -76,6 +82,6 @@ describe('the run proof', () => {
   it('only proof.roundTrip names the run proof, and no person may call it', async () => {
     expect(ROUTES.filter(r => r.runs?.includes('proof')).map(r => r.operationId)).toEqual(['proof.roundTrip'])
     const r = ROUTES.find(x => x.operationId === 'proof.roundTrip')!
-    expect(await r.allowed!({} as never)).toBe(false)
+    expect(await r.reach({} as never)).toBeNull()
   })
 })

@@ -1,9 +1,9 @@
 // ENROLLMENT. The enrollment list, one family's enrollment, and the fourteen acts beside them, each with its who-may.
 // The host keeps its session, its form and its words; this answers with data.
 import { PAYMENT_METHODS } from './value-lists'
-import { may } from './access'
+import { asks, permissionOrFamily } from './reach'
 import type { Route } from './routes'
-import { badRequest, field, mayOrOwn, notFound, ok, OWN_FAMILY, refused, result, S } from './op'
+import { badRequest, field, notFound, ok, OWN_FAMILY, refused, result, S } from './op'
 import { enrollmentYearOf } from './lib/year-context'
 import { tenantRules } from './lib/rules-context'
 import {
@@ -40,8 +40,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/enrollment`, operationId: 'enrollment.list',
     summary: "The enrollment year's list: the tracker's expected families, the year's enrollments, the families and their parents' names, what each enrollment owes and has paid, and the tuition reconciliation's rows.",
-    permission: 'enrollment.read',
-    allowed: async c => may(c.caller, 'enrollment.read'),
+    ...asks('enrollment.read'),
     response: S.obj({
       year: S.num,
       trackerRows: S.list(S.obj({ familyId: S.uuid, enrollmentStatus: S.nullable(S.num), registrationDate: S.nullable(S.str) })),
@@ -84,8 +83,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'GET', path: FAMILY, operationId: 'enrollment.family',
     summary: "One family's enrollment for the enrollment year: the family, its parents and children, the enrollment, its students, payments and fee, where a payer sends money, and what the caller may do here.",
-    permission: 'enrollment.read', alsoAllowed: OWN_FAMILY,
-    allowed: c => mayOrOwn(c, 'enrollment.read', c.params.id),
+    permission: 'enrollment.read', alsoAsks: ['enrollment.write'], alsoAllowed: OWN_FAMILY,
+    reach: permissionOrFamily('enrollment.read', c => c.params.id),
     response: S.obj({
       year: S.num,
       may: S.obj({ read: S.bool, write: S.bool }),
@@ -110,7 +109,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
       const parents = await parentsInOrder([family.motherId, family.fatherId].filter(Boolean) as string[])
       return ok({
         year,
-        may: { read: may(c.caller!, 'enrollment.read'), write: may(c.caller!, 'enrollment.write') },
+        may: { read: c.reach === 'all', write: c.holds('enrollment.write') },
         family: { id: family.id, legacyFamilyId: family.legacyFamilyId, motherId: family.motherId, fatherId: family.fatherId },
         parents,
         label: parents.map(p => p.firstName + (p.lastName ? ' ' + p.lastName : '')).join(' / ') || `Family ${family.legacyFamilyId}`,
@@ -130,8 +129,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/incoming-payments/unapplied`, operationId: 'incomingPayment.unapplied',
     summary: 'The unapplied Zelle and PayPal rows, labelled, oldest first — so a booking can say which one it settles.',
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     response: S.list(S.obj({ id: S.uuid, label: S.str, amount: S.str, source: S.str, referenceId: S.nullable(S.str), receivedAt: S.str })),
     handle: async c => ok(await unappliedIncomingPayments(c.tenant.id)),
   },
@@ -141,19 +139,20 @@ export const ENROLLMENT_ROUTES: Route[] = [
     method: 'POST', path: `${FAMILY}/opt-out`, operationId: 'enrollment.optOut',
     summary: 'Opt the family out of the enrollment year.',
     permission: 'enrollment.write', alsoAllowed: OWN_FAMILY,
-    allowed: c => mayOrOwn(c, 'enrollment.write', c.params.id),
+    reach: permissionOrFamily('enrollment.write', c => c.params.id),
     response: S.done,
     handle: async c => { await optOutFamilyEnrollment(c.tenant.id, c.params.id, await enrollmentYearOf(c.tenant.id)); return ok({ success: true }) },
   },
   {
     method: 'POST', path: `${FAMILY}/undo-opt-out`, operationId: 'enrollment.undoOptOut',
-    summary: "Undo an opt-out: the year's enrollment, if any, goes back to pending.",
+    summary: "Undo an opt-out: the year's enrollment goes back to pending when it is opted out or cancelled; any other is left as it is.",
     permission: 'enrollment.write', alsoAllowed: OWN_FAMILY,
-    allowed: c => mayOrOwn(c, 'enrollment.write', c.params.id),
+    reach: permissionOrFamily('enrollment.write', c => c.params.id),
     response: S.done,
     handle: async c => {
       const enrollment = await getEnrollment(c.tenant.id, c.params.id, await enrollmentYearOf(c.tenant.id))
-      if (enrollment) await setEnrollmentStatus(c.tenant.id, enrollment.id, 'pending')
+      // One the family opted out of, or that was cancelled: an enrolled family's stays as it is.
+      if (enrollment?.status === 'opted_out' || enrollment?.status === 'cancelled') await setEnrollmentStatus(c.tenant.id, enrollment.id, 'pending')
       return ok({ success: true })
     },
   },
@@ -161,7 +160,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
     method: 'PUT', path: `${FAMILY}/students`, operationId: 'enrollment.save',
     summary: "Make or update the year's enrollment with the children chosen.",
     permission: 'enrollment.write', alsoAllowed: OWN_FAMILY,
-    allowed: c => mayOrOwn(c, 'enrollment.write', c.params.id),
+    reach: permissionOrFamily('enrollment.write', c => c.params.id),
     request: S.obj({ studentIds: S.list(S.uuid) }),
     response: S.obj({ success: S.bool, enrollmentId: S.uuid }),
     handle: async c => {
@@ -173,8 +172,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'POST', path: `${FAMILY}/cancel`, operationId: 'enrollment.cancel',
     summary: "Cancel the year: the school's act, writing its fee to zero (src/lib/family-enrollment.ts cancelEnrollment).",
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     response: S.done,
     handle: async c => {
       const year = await enrollmentYearOf(c.tenant.id)
@@ -187,16 +185,14 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'POST', path: `${FAMILY}/reminder`, operationId: 'enrollment.remind',
     summary: 'Mail the family a reminder that its enrollment is incomplete.',
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     response: S.done,
     handle: async c => result(await sendEnrollmentReminderMail(c.tenant.id, c.params.id, c.actor!)),
   },
   {
     method: 'POST', path: `${FAMILY}/not-started-reminder`, operationId: 'enrollment.remindNotStarted',
     summary: 'Mail a family that has not started enrollment a nudge.',
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     response: S.done,
     handle: async c => result(await sendNotStartedReminderMail(c.tenant.id, c.params.id, c.actor!)),
   },
@@ -204,9 +200,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
   // ---- money on an enrollment
   {
     method: 'POST', path: `${T}/enrollments/{id}/payments/zelle`, operationId: 'enrollmentPayment.recordZelle',
-    summary: 'Record a Zelle payment toward an enrollment.',
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    summary: "Record a Zelle payment toward an enrollment. It carries its form's requestKey or a reference, or is refused.",
+    ...asks('enrollment.write'),
     request: S.obj({ amountDollars: S.num, paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str), 'requestKey?': S.nullable(S.uuid) }),
     response: withFamily,
     handle: async c => {
@@ -217,9 +212,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
   },
   {
     method: 'POST', path: `${T}/enrollments/{id}/payments/paypal`, operationId: 'enrollmentPayment.recordPaypal',
-    summary: 'Record a PayPal payment received outside PayPal checkout.',
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    summary: "Record a PayPal payment received outside PayPal checkout. It carries its form's requestKey or a reference, or is refused.",
+    ...asks('enrollment.write'),
     request: S.obj({ amountDollars: S.num, processingFeeDollars: S.nullable(S.num), paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str), 'requestKey?': S.nullable(S.uuid) }),
     response: withFamily,
     handle: async c => {
@@ -231,9 +225,8 @@ export const ENROLLMENT_ROUTES: Route[] = [
   },
   {
     method: 'POST', path: `${T}/enrollments/{id}/money`, operationId: 'enrollment.bookMoney',
-    summary: "The one booking operation for a family's money: in or out, with a character, optionally settling an unapplied Zelle or PayPal row (src/lib/family-money.ts).",
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    summary: "The one booking operation for a family's money: in or out, with a character, optionally settling an unapplied Zelle or PayPal row (src/lib/family-money.ts). It carries its form's requestKey, the row it settles, or for Zelle and PayPal money coming in a reference, or is refused.",
+    ...asks('enrollment.write'),
     request: S.obj({
       direction: { type: 'string', enum: ['in', 'out'] }, amountDollars: S.num, method: S.str, 'character?': S.str,
       paidAt: S.nullable(S.date), referenceId: S.nullable(S.str), notes: S.nullable(S.str),
@@ -259,12 +252,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
     method: 'POST', path: `${T}/enrollments/{id}/zelle-check`, operationId: 'enrollment.checkZelle',
     summary: "Search the school's Zelle deposits since the enrollment was made for a payment from the name given; for a family, the name must be a parent's, on its record since before the enrollment.",
     permission: 'tenant.read', alsoAllowed: `${OWN_FAMILY}, when the enrollment is that family's`,
-    allowed: async c => {
-      if (may(c.caller, 'tenant.read')) return true
-      const e = await enrollmentForZelleCheck(c.tenant.id, c.params.id)
-      // No such enrollment: the operation answers 404 before asking who.
-      return !e || await mayOrOwn(c, 'tenant.read', e.familyId)
-    },
+    reach: permissionOrFamily('tenant.read', async c => (await enrollmentForZelleCheck(c.tenant.id, c.params.id))?.familyId),
     request: S.obj({ searchName: S.str }),
     response: S.row('src/lib/zelle.ts ZelleCheckResult'),
     handle: async c => {
@@ -272,7 +260,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
       if (!e) return notFound('Enrollment not found.')
       try {
         return ok(await checkZelleForFamily(c.tenant.id, c.params.id, isoDayIn(e.createdAt, c.tenant.timezone), field.str(c.body, 'searchName'),
-          c.caller && may(c.caller, 'tenant.read') ? 'office' : 'family'))
+          c.reach === 'all' ? 'office' : 'family'))
       } catch (err) {
         return refused(err instanceof Error ? err.message : 'Check failed.')
       }
@@ -281,16 +269,14 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'DELETE', path: `${T}/enrollment-payments/{id}`, operationId: 'enrollmentPayment.delete',
     summary: 'Remove a manually recorded payment (not an SDK-captured PayPal one).',
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     response: S.done,
     handle: async c => result(await deleteManualEnrollmentPayment(c.tenant.id, c.params.id)),
   },
   {
     method: 'PUT', path: `${T}/enrollment-payments/{id}/date`, operationId: 'enrollmentPayment.setDate',
     summary: "Set a payment's date.",
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     request: S.obj({ date: S.date }),
     response: S.done,
     handle: async c => result(await setEnrollmentPaymentDate(c.tenant.id, c.params.id, field.str(c.body, 'date'))),
@@ -298,8 +284,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/enrollment-payments/{id}/processing-fee`, operationId: 'enrollmentPayment.setProcessingFee',
     summary: "Override the processing fee on a PayPal payment.",
-    permission: 'enrollment.write',
-    allowed: async c => may(c.caller, 'enrollment.write'),
+    ...asks('enrollment.write'),
     request: S.obj({ processingFeeDollars: S.num }),
     response: S.done,
     handle: async c => result(await setEnrollmentPaymentProcessingFee(c.tenant.id, c.params.id, field.num(c.body, 'processingFeeDollars'))),

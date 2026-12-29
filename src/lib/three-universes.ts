@@ -24,8 +24,8 @@ import { byCode, byName } from './zoned'
 
 // The presence predicate, the address normalization, the named checks and the participants are three-universes-words.ts
 // (pure), imported here and re-exported for this file's importers.
-import { CHECK, isMissing, normEmail, participants } from './three-universes-words'
-export { CHECK, isMissing, normEmail, participants }
+import { CHECK, isMissing, normEmail } from './three-universes-words'
+export { CHECK, isMissing,   }
 
 // The canonical clock-time form: 24-hour zero-padded HH:MM, HH 00-23,
 // MM 00-59. Under it textual order is clock order.
@@ -449,7 +449,7 @@ export function computeRun(input: RunInput): RunResult {
       const g = byKey.get(k)
       if (g) g.push(m); else byKey.set(k, [m])
     }
-    for (const [k, ms] of byKey) {
+    for (const ms of byKey.values()) {
       if (ms.length < 2) continue
       for (const m of ms) {
         rejections.push({
@@ -632,8 +632,6 @@ export function computeRun(input: RunInput): RunResult {
       domain: input.domain,
     })
   }
-  const emitFor = (p: PersonRow): string | null => emitWithSource(p).email
-
   // WHOSE ADDRESS IT IS, served beside the projection so no reader recomputes it: the emission
   // rule produces it, and the mapping between a roster class and a Google Classroom is this
   // model's alone.
@@ -873,13 +871,5 @@ export function computeRun(input: RunInput): RunResult {
     familyCards,
   }
 }
-
-// ---------------------------------------------------------------------------
-// The session selector and the loader.
-// ---------------------------------------------------------------------------
-
-// The current session lives in session-year.ts, store-free; re-exported for this file's many importers.
-import { currentSessionYear } from './session-year'
-export { currentSessionYear }
 
 // The room claim and the loader, runThreeUniverses, live in three-universes-load.ts; this file is pure.

@@ -1,6 +1,7 @@
 // Auto-assign culture and language classes when a student's enrollment is confirmed.
 // Called from maybeMarkEnrollmentPaid after status transitions to 'enrolled'.
 
+import { beginning } from './like'
 import { db } from './db'
 import type { SchoolRules } from '../ports'
 import { courseRules } from './rules-context'
@@ -62,7 +63,7 @@ async function highestLevelCourse(courses: SchoolRules['courses'], tenantId: str
       eq(rosterCourseCatalog.tenantId, tenantId),
       eq(rosterCourseCatalog.department, department),
       sql`coalesce(${rosterCourseCatalog.department2}, 0) <> ${courses.standbyDepartment2}`,
-      sql`${rosterCourseCatalog.shortCode} NOT LIKE ${courses.kindergartenCodePrefix + '%'}`,
+      sql`${rosterCourseCatalog.shortCode} NOT LIKE ${beginning(courses.kindergartenCodePrefix)}`,
     ))
     .orderBy(sql`${rosterCourseCatalog.level} DESC`)
     .limit(1)

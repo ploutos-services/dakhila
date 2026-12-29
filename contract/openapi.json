@@ -1222,7 +1222,7 @@
     "/v1/tenants/{slug}/enrollment/families/{id}/undo-opt-out": {
       "post": {
         "operationId": "enrollment.undoOptOut",
-        "summary": "Undo an opt-out: the year's enrollment, if any, goes back to pending.",
+        "summary": "Undo an opt-out: the year's enrollment goes back to pending when it is opted out or cancelled; any other is left as it is.",
         "security": [
           {
             "rosterToken": []
@@ -1973,7 +1973,7 @@
     "/v1/tenants/{slug}/enrollments/{id}/payments/zelle": {
       "post": {
         "operationId": "enrollmentPayment.recordZelle",
-        "summary": "Record a Zelle payment toward an enrollment.",
+        "summary": "Record a Zelle payment toward an enrollment. It carries its form's requestKey or a reference, or is refused.",
         "security": [
           {
             "rosterToken": []
@@ -2178,7 +2178,7 @@
     "/v1/tenants/{slug}/enrollments/{id}/payments/paypal": {
       "post": {
         "operationId": "enrollmentPayment.recordPaypal",
-        "summary": "Record a PayPal payment received outside PayPal checkout.",
+        "summary": "Record a PayPal payment received outside PayPal checkout. It carries its form's requestKey or a reference, or is refused.",
         "security": [
           {
             "rosterToken": []
@@ -2388,7 +2388,7 @@
     "/v1/tenants/{slug}/enrollments/{id}/money": {
       "post": {
         "operationId": "enrollment.bookMoney",
-        "summary": "The one booking operation for a family's money: in or out, with a character, optionally settling an unapplied Zelle or PayPal row (src/lib/family-money.ts).",
+        "summary": "The one booking operation for a family's money: in or out, with a character, optionally settling an unapplied Zelle or PayPal row (src/lib/family-money.ts). It carries its form's requestKey, the row it settles, or for Zelle and PayPal money coming in a reference, or is refused.",
         "security": [
           {
             "rosterToken": []
@@ -13293,179 +13293,6 @@
         }
       }
     },
-    "/v1/tenants/{slug}/persons/reconcile-address": {
-      "post": {
-        "operationId": "person.reconcileAddress",
-        "summary": "The intake fallback the host asks after a sign-in: when no person of the tenant holds the caller's address, one recent person (created within the school's intake claim window) whose name is the sign-in's display name and whose address no user holds takes the caller's address.",
-        "security": [
-          {
-            "rosterToken": []
-          }
-        ],
-        "x-permission": null,
-        "x-also-allowed": "the signed-in person, for the address they signed in with (never a parameter)",
-        "parameters": [
-          {
-            "name": "slug",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "the tenant's slug (tenants.slug); every call is authorised against it"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "displayName"
-                ],
-                "properties": {
-                  "displayName": {
-                    "type": "string",
-                    "nullable": true
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "the answer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "success"
-                  ],
-                  "properties": {
-                    "success": {
-                      "type": "boolean"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "the body is not the request schema",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "error",
-                    "code"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "no token, or one this API does not take",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "error",
-                    "code"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "the caller is not what x-also-allowed says",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "error",
-                    "code"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "no such tenant or record",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "error",
-                    "code"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "refused by the operation's own rule, in its words (`code` refused, or a named code)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "error",
-                    "code"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "string"
-                    },
-                    "code": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/tenants/{slug}/roster/persons/spouses": {
       "post": {
         "operationId": "person.addSpouse",
@@ -13476,7 +13303,7 @@
           }
         ],
         "x-permission": null,
-        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; asked inside the act, after the person is found, and answered as the act's own 'Forbidden'",
+        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves",
         "parameters": [
           {
             "name": "slug",
@@ -13648,14 +13475,14 @@
     "/v1/tenants/{slug}/roster/persons/family-address": {
       "post": {
         "operationId": "person.updateFamilyAddress",
-        "summary": "A family's address saved; a person with no family gets one first. Answers family.get's refusal before its own.",
+        "summary": "A family's address saved; a person with no family gets one first.",
         "security": [
           {
             "rosterToken": []
           }
         ],
         "x-permission": null,
-        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; asked inside the act, after the person is found, and answered as the act's own 'Forbidden'",
+        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves",
         "parameters": [
           {
             "name": "slug",
@@ -13834,7 +13661,7 @@
           }
         ],
         "x-permission": null,
-        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; asked inside the act, after the person is found, and answered as the act's own 'Forbidden'",
+        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves",
         "parameters": [
           {
             "name": "slug",
@@ -14013,7 +13840,7 @@
           }
         ],
         "x-permission": null,
-        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; asked inside the act, after the person is found, and answered as the act's own 'Forbidden'",
+        "x-also-allowed": "roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves",
         "parameters": [
           {
             "name": "slug",
@@ -16585,7 +16412,7 @@
     "/v1/tenants/{slug}/texts": {
       "post": {
         "operationId": "text.send",
-        "summary": "A staff text from the school number to a person on the roster (never a number); the send decides whether it may go. A refusal is its own message.",
+        "summary": "A staff text from the school number to a person on the roster (never a number); the send decides whether it may go. A refusal answers 422 with its own words.",
         "security": [
           {
             "rosterToken": []
@@ -16788,7 +16615,9 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": [],
+                  "required": [
+                    "rows"
+                  ],
                   "properties": {
                     "rows": {
                       "type": "array",
@@ -16796,9 +16625,6 @@
                         "type": "object",
                         "description": "an unread text: id, at, personId, name, familyId, body, numMedia, refused; timestamps as date-time strings"
                       }
-                    },
-                    "message": {
-                      "type": "string"
                     }
                   }
                 }
@@ -17042,7 +16868,7 @@
     "/v1/tenants/{slug}/calls": {
       "post": {
         "operationId": "call.parent",
-        "summary": "Click-to-call: the caller's own phone rings, then the parent's, from the school number. Takes the parent's person id, never a number.",
+        "summary": "Click-to-call: the caller's own phone rings, then the parent's, from the school number. Takes the parent's person id, never a number. With no phone to ring it answers 422 with the reason.",
         "security": [
           {
             "rosterToken": []
@@ -24293,7 +24119,7 @@
           }
         ],
         "x-permission": "roster.read",
-        "x-also-allowed": "a teacher of the class, and a caller whose own family has a student in it (the families come to roster.read alone); any other class is not found",
+        "x-also-allowed": "a teacher of the class, and a caller whose own family has a student in it, who is handed no other child's contacts (the families come to roster.read alone); any other class is not found",
         "parameters": [
           {
             "name": "slug",
@@ -24321,7 +24147,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "description": "the class roster (src/lib/class-roster.ts ClassRoster) with `joined` given as `joinedRefusal` (the run's refusal or null), `rejectionNames` (person id to name) and `deletionBlockers`; timestamps as date-time strings"
+                  "description": "the class roster (src/lib/class-roster.ts ClassRoster) with `mayEvaluate` (whether the caller may open its evaluations), and `joined` given as `joinedRefusal` (the run's refusal or null), `rejectionNames` (person id to name) and `deletionBlockers`; timestamps as date-time strings"
                 }
               }
             }
@@ -26913,13 +26739,14 @@
     "/v1/tenants/{slug}/roster/evaluations/save": {
       "post": {
         "operationId": "evaluation.save",
-        "summary": "A teacher's evaluation of a student in a class saved as a draft and, with `submit`, submitted once complete — the student moved from a standby class to the recommended one when enrolled there; `saved` says whether the draft was written, and a submit refused after the save says so in its words.",
+        "summary": "A teacher's evaluation of a student in a class saved as a draft and, with `submit`, submitted once complete; one already submitted is refused until it is returned — the student moved from a standby class to the recommended one when enrolled there; `saved` says whether the draft was written, and a submit refused after the save says so in its words.",
         "security": [
           {
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.write",
+        "x-permission": "placement.approve",
+        "x-also-allowed": "a current teacher, for a class they teach",
         "parameters": [
           {
             "name": "slug",
@@ -27054,7 +26881,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.write nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -27131,7 +26958,7 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.read",
+        "x-permission": "placement.approve",
         "parameters": [
           {
             "name": "slug",
@@ -27189,7 +27016,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -27266,7 +27093,7 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.read",
+        "x-permission": "placement.approve",
         "parameters": [
           {
             "name": "slug",
@@ -27372,7 +27199,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -27449,7 +27276,7 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.read",
+        "x-permission": "placement.approve",
         "parameters": [
           {
             "name": "slug",
@@ -27507,7 +27334,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -27734,7 +27561,8 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.read",
+        "x-permission": "placement.approve",
+        "x-also-allowed": "a current teacher, for a class they teach",
         "parameters": [
           {
             "name": "slug",
@@ -27789,7 +27617,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -27866,7 +27694,7 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.read",
+        "x-permission": "placement.approve",
         "parameters": [
           {
             "name": "slug",
@@ -27924,7 +27752,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -27995,14 +27823,14 @@
     "/v1/tenants/{slug}/roster/evaluations/{id}/target": {
       "get": {
         "operationId": "evaluation.target",
-        "summary": "One evaluation as its page, PDF and report email show it: the student, parents, the family's recipients, the teacher, the class and recommendation, the template's criteria rated, the comment (src/lib/eval-data.ts EvalEmailTarget, the PDF's logo left to the caller); whether the caller is of the student's family; whether that family is enrolled for the enrollment year; the language-approval time; and the internal notes, to a placement.write caller only.",
+        "summary": "One evaluation as its page, PDF and report email show it: the student, parents, the family's recipients, the teacher, the class and recommendation, the template's criteria rated, the comment (src/lib/eval-data.ts EvalEmailTarget, the PDF's logo left to the caller); whether the caller is of the student's family; whether that family is enrolled for the enrollment year; the language-approval time; and the internal notes, to a teacher of the class and the principal only.",
         "security": [
           {
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.read",
-        "x-also-allowed": "the evaluated student's family: the caller's person shares the student's family, matched by the address they signed in with",
+        "x-permission": "placement.approve",
+        "x-also-allowed": "a current teacher of the evaluated class; and the evaluated student's family: the caller's person shares the student's family, matched by the address they signed in with",
         "parameters": [
           {
             "name": "slug",
@@ -28084,7 +27912,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.read nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -28161,7 +27989,7 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.write",
+        "x-permission": "placement.approve",
         "parameters": [
           {
             "name": "slug",
@@ -28218,7 +28046,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.write nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {
@@ -28295,7 +28123,7 @@
             "rosterToken": []
           }
         ],
-        "x-permission": "placement.write",
+        "x-permission": "placement.approve",
         "parameters": [
           {
             "name": "slug",
@@ -28352,7 +28180,7 @@
             }
           },
           "403": {
-            "description": "the caller holds neither placement.write nor what x-also-allowed says",
+            "description": "the caller holds neither placement.approve nor what x-also-allowed says",
             "content": {
               "application/json": {
                 "schema": {

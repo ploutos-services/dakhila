@@ -5,7 +5,7 @@
 /** The smallest payment an event takes. */
 export const EVENT_PAYMENT_MIN = 1
 
-/** How many of an open event's latest payments the principal's view lists. */
+/** How many of an open event's latest payments the principal's view lists. @public a host calls it */
 export const EVENT_PAYMENTS_LATEST = 5
 
 export type PayableEvent = { id: string; title: string; date: string; payUntil: string }

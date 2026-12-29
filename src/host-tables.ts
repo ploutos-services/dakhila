@@ -11,6 +11,7 @@ export type HostTables = {
 const HELD = Symbol.for('roster.hostTables')
 const held = globalThis as { [HELD]?: HostTables }
 
+/** @public a host calls it */
 export function registerHostTables(t: HostTables): void {
   held[HELD] = t
 }

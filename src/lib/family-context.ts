@@ -45,7 +45,7 @@ import { unavailableWords } from './school-words'
 
 // How many school years of evaluations ride along: the most recent two, so a long-tenured family's context stays
 // small enough for a reader with a bounded window.
-export const EVAL_YEARS = 2
+const EVAL_YEARS = 2
 
 // ---------------------------------------------------------------------------
 // Money
@@ -133,7 +133,7 @@ export function buildFees(input: {
   }
 }
 
-export async function getFamilyFees(tenantId: string, familyId: string, year: number): Promise<Fees | null> {
+async function getFamilyFees(tenantId: string, familyId: string, year: number): Promise<Fees | null> {
   const [received, [enrollment], [tracker]] = await Promise.all([
     // FEE-RULE R1 + R2 + R3 + R4 in one query: cash booked to THIS family for THIS session,
     // totalled per character. The join is the family link — a payment reaches a family only
@@ -210,7 +210,7 @@ export type FamilyEvaluation = {
   reportUrl: string
 }
 
-export async function getFamilyEvaluations(
+async function getFamilyEvaluations(
   tenantId: string,
   studentIds: string[],
   year: number,

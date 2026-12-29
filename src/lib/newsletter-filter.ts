@@ -20,5 +20,5 @@ export type NewsletterFilter = {
   ids?: string[]
 }
 
-/** A day as the filter takes it: YYYY-MM-DD. */
+/** A day as the filter takes it: YYYY-MM-DD. @public a host calls it */
 export const DAY = /^\d{4}-\d{2}-\d{2}$/

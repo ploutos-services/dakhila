@@ -25,9 +25,10 @@ import { maybeMarkEnrollmentPaid } from './enrollment-ops'
 import { sendEmail } from './mail'
 import { getEnrollment, getEnrolledStudentCount, setEnrolledStudents } from './family-enrollment'
 import { birthId, dropIds } from './registry-id'
-import { bookOnce } from './take-payment'
+import { bookOnce, typedMoneyRefusal } from './take-payment'
 import { accountRow, bookEntry, removeEntry } from './ledger'
-import { filled, schoolWord } from './school-words'
+import { html, type Html } from './html-escape'
+import { filled, filledHtml, schoolWord } from './school-words'
 
 type SimpleResult = { error: string } | { success: true }
 
@@ -39,10 +40,10 @@ const TIER_COLOR: Record<FeeScheduleRow['place'], { text: string; bg: string }> 
 }
 
 /** The tier in force, as a mail's note: its words from the fee rules, its colour by where it sits. */
-function tierNoteHtml(c: FeeContext, at: Date): string {
+function tierNoteHtml(c: FeeContext, at: Date): Html {
   const note = feeTierNote(c, at)
   const rest = note.rest ? ` ${note.rest}` : ''
-  return `<p style="margin:0 0 16px;font-size:14px;color:${TIER_COLOR[note.place].text};line-height:1.6;"><strong>${note.strong}</strong>${rest}</p>`
+  return html`<p style="margin:0 0 16px;font-size:14px;color:${TIER_COLOR[note.place].text};line-height:1.6;"><strong>${note.strong}</strong>${rest}</p>`
 }
 
 function formatKidNames(names: string[]): string {
@@ -155,6 +156,8 @@ export async function recordZelleEnrollmentPayment(
   tenantId: string, userId: string, enrollmentId: string, amountDollars: number,
   paidAt: string | null, referenceId: string | null, notes: string | null, requestKey: string | null,
 ): Promise<{ error: string } | Recorded> {
+  const refusal = typedMoneyRefusal(amountDollars, { requestKey, reference: referenceId })
+  if (refusal) return { error: refusal }
 
   const [enrollment] = await db
     .select({ id: familyEnrollments.id, familyId: familyEnrollments.familyId, year: familyEnrollments.year })
@@ -259,6 +262,8 @@ export async function recordManualPaypalEnrollmentPayment(
   tenantId: string, userId: string, enrollmentId: string, amountDollars: number, processingFeeDollars: number | null,
   paidAt: string | null, referenceId: string | null, notes: string | null, requestKey: string | null,
 ): Promise<{ error: string } | Recorded> {
+  const refusal = typedMoneyRefusal(amountDollars, { requestKey, reference: referenceId })
+  if (refusal) return { error: refusal }
 
   const [enrollment] = await db
     .select({ id: familyEnrollments.id, familyId: familyEnrollments.familyId })
@@ -407,11 +412,11 @@ export async function sendEnrollmentReminderMail(tenantId: string, familyId: str
   const schedule = feeSchedule(fc, displayCount, now)
 
   const reasonHtml = studentCount === 0
-    ? `<p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
-         ${filled(unselected, { kids: `<strong>${kidNames}</strong>`, year: schoolYearLabel(year), page: enrollmentPage })}
+    ? html`<p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
+         ${filledHtml(unselected, { kids: html`<strong>${kidNames}</strong>`, year: schoolYearLabel(year), page: enrollmentPage })}
        </p>`
-    : `<p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
-         ${filled(unpaid, { kids: `<strong>${kidNames}</strong>`, year: schoolYearLabel(year) })}
+    : html`<p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
+         ${filledHtml(unpaid, { kids: html`<strong>${kidNames}</strong>`, year: schoolYearLabel(year) })}
        </p>`
 
   const feeNote = tierNoteHtml(fc, now)
@@ -421,13 +426,13 @@ export async function sendEnrollmentReminderMail(tenantId: string, familyId: str
   const feeTableRows = schedule.map(row => {
     const color = TIER_COLOR[row.place]
     const suffix = studentCount > 0 ? '' : ' (1 student)'
-    return `
+    return html`
       <tr style="background:${row.current ? color.bg : '#ffffff'};">
         <td style="padding:8px 12px;font-size:14px;color:#374151;">${row.period}</td>
         <td style="padding:8px 12px;font-size:14px;color:#374151;">${row.label}${suffix}</td>
         <td style="padding:8px 12px;font-size:14px;font-weight:${row.current ? 'bold' : 'normal'};color:${row.current ? color.text : '#374151'};">${money(fc, row.amount)}${row.current ? ' ← current' : ''}</td>
       </tr>`
-  }).join('')
+  })
 
   const name = await schoolWord(tenantId, 'name')
   const tagline = await schoolWord(tenantId, 'tagline')
@@ -436,10 +441,10 @@ export async function sendEnrollmentReminderMail(tenantId: string, familyId: str
   const signature = await schoolWord(tenantId, 'signature')
   const signOff = await schoolWord(tenantId, 'mail-sign-off')
 
-  const contentFragment1 = `
+  const contentFragment1 = html`
             <p style="margin:0 0 20px;font-size:16px;color:#1f2937;">Dear ${greeting},</p>
             <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
-              ${filled(opening, { year: `<strong>${schoolYearLabel(year)}</strong>`, school: name })}
+              ${filledHtml(opening, { year: html`<strong>${schoolYearLabel(year)}</strong>`, school: name })}
             </p>
             ${reasonHtml}
             ${feeNote}
@@ -548,13 +553,13 @@ export async function sendNotStartedReminderMail(tenantId: string, familyId: str
   const inviteFeeRows = schedule1.map((row, i) => {
     const color = TIER_COLOR[row.place]
     const two = schedule2[i]
-    return `
+    return html`
               <tr style="background:${row.current ? color.bg : '#ffffff'};">
-                <td style="padding:8px 12px;font-size:14px;color:#374151;">${row.period}${row.current ? ` <strong style="color:${color.text};">← now</strong>` : ''}</td>
+                <td style="padding:8px 12px;font-size:14px;color:#374151;">${row.period}${row.current ? html` <strong style="color:${color.text};">← now</strong>` : ''}</td>
                 <td style="padding:8px 12px;font-size:14px;font-weight:${row.current ? 'bold' : 'normal'};color:${row.current ? color.text : '#374151'};">${money(fc, row.amount)}</td>
                 <td style="padding:8px 12px;font-size:14px;font-weight:${row.current ? 'bold' : 'normal'};color:${row.current ? color.text : '#374151'};">${money(fc, two.amount)}</td>
               </tr>`
-  }).join('')
+  })
 
   const name = await schoolWord(tenantId, 'name')
   const tagline = await schoolWord(tenantId, 'tagline')
@@ -569,13 +574,13 @@ export async function sendNotStartedReminderMail(tenantId: string, familyId: str
     schoolWord(tenantId, 'reminder-opt-out'), schoolWord(tenantId, 'reminder-opt-out-plain'),
   ])
 
-  const contentFragment2 = `
+  const contentFragment2 = html`
             <p style="margin:0 0 20px;font-size:16px;color:#1f2937;">Dear ${greeting},</p>
             <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
-              ${opening} ${filled(welcome, { year: `<strong>${schoolYearLabel(year)}</strong>`, school: name })}
+              ${opening} ${filledHtml(welcome, { year: html`<strong>${schoolYearLabel(year)}</strong>`, school: name })}
             </p>
             <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
-              ${filled(warmth, { kids: `<strong>${kidNames}</strong>` })} ${ask}
+              ${filledHtml(warmth, { kids: html`<strong>${kidNames}</strong>` })} ${ask}
             </p>
             ${inviteFeeNote}
             <table width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e5e7eb;border-radius:6px;overflow:hidden;margin:0 0 8px;">
@@ -598,7 +603,7 @@ export async function sendNotStartedReminderMail(tenantId: string, familyId: str
             </table>
             <p style="margin:0 0 8px;font-size:14px;color:#6b7280;">If the button does not work, copy and paste this link into your browser:</p>
             <p style="margin:0 0 28px;font-size:13px;"><a href="${enrollUrl}" style="color:${colour};">${enrollUrl}</a></p>
-            <p style="margin:0 0 8px;font-size:15px;color:#374151;line-height:1.7;">${filled(optOut, { page: enrollmentPage })}</p>
+            <p style="margin:0 0 8px;font-size:15px;color:#374151;line-height:1.7;">${filledHtml(optOut, { page: enrollmentPage })}</p>
             <p style="margin:0 0 8px;font-size:15px;color:#374151;line-height:1.7;">If you have any questions, please reply to this email.</p>
             <p style="margin:28px 0 0;font-size:15px;color:#374151;">
               ${signOff}<br>

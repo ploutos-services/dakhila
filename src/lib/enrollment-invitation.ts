@@ -1,5 +1,6 @@
 // THE ENROLLMENT INVITATION — one family's mail for a year, and which families still await one. The caller checks who
 // may; this does the work.
+import { carryOn } from './carry-on'
 import type { Actor } from './outward-act'
 import { familyRecipients } from './family-recipients'
 import { db } from './db'
@@ -11,7 +12,8 @@ import { sendEmail } from './mail'
 import { enrollmentUrl } from './roster-public-url'
 import { requireTenant } from './roster-public-url'
 import { catalogValue } from './message-catalog'
-import { schoolWord, filled, invitationWords } from './school-words'
+import { schoolWord, filled, filledHtml, invitationWords } from './school-words'
+import { html, type Html } from './html-escape'
 import { tenantRules } from './rules-context'
 
 function formatKidNames(names: string[]): string {
@@ -32,14 +34,14 @@ function buildInvitationFragment(opts: {
   signature: string
   colour: string
   words: { welcome: string; warmth: string; ask: string; signOff: string }
-}): string {
+}): Html {
   const { parentName, kidNames, year, enrollUrl, name, tagline, signature, colour, words } = opts
 
-  return `
+  return html`
             <p style="margin:0 0 20px;font-size:16px;color:#1f2937;">Dear ${parentName},</p>
             <p style="margin:0 0 16px;font-size:15px;color:#374151;line-height:1.7;">
-              ${filled(words.welcome, { kids: `<strong>${kidNames}</strong>`, year: `<strong>${schoolYearLabel(year)}</strong>`, school: name })}
-              ${filled(words.warmth, { kids: kidNames })}
+              ${filledHtml(words.welcome, { kids: html`<strong>${kidNames}</strong>`, year: html`<strong>${schoolYearLabel(year)}</strong>`, school: name })}
+              ${filledHtml(words.warmth, { kids: kidNames })}
             </p>
             <p style="margin:0 0 24px;font-size:15px;color:#374151;line-height:1.7;">
               ${words.ask}
@@ -73,7 +75,7 @@ export async function sendInvitationForFamily(
   const [family] = await db
     .select({ motherId: rosterFamilies.motherId, fatherId: rosterFamilies.fatherId })
     .from(rosterFamilies)
-    .where(eq(rosterFamilies.id, familyId))
+    .where(and(eq(rosterFamilies.id, familyId), eq(rosterFamilies.tenantId, tenantId)))
     .limit(1)
   if (!family) throw new Error('Family not found')
 
@@ -81,7 +83,7 @@ export async function sendInvitationForFamily(
     .select({ id: persons.id, firstName: persons.firstName, role: persons.role,
               email: persons.email, firstGradeYear: persons.firstGradeYear })
     .from(persons)
-    .where(and(eq(persons.familyId, familyId), isNull(persons.deletedAt)))
+    .where(and(eq(persons.familyId, familyId), eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
 
   const mother = members.find(m => m.id === family.motherId)
   const father = members.find(m => m.id === family.fatherId)
@@ -143,7 +145,8 @@ export async function inviteAllAwaiting(tenantId: string, year: number, actor: A
     try {
       await sendInvitationForFamily(tenantId, familyId, year, actor)
       sent++
-    } catch {
+    } catch (e) {
+      carryOn(e, `the enrollment invitation of family ${familyId}`)
       errors++
     }
   }
@@ -151,7 +154,7 @@ export async function inviteAllAwaiting(tenantId: string, year: number, actor: A
 }
 
 /** The families whose tracker row for the year still awaits an invitation. */
-export async function familiesAwaitingInvitation(tenantId: string, year: number): Promise<string[]> {
+async function familiesAwaitingInvitation(tenantId: string, year: number): Promise<string[]> {
   const { awaitingInvitation } = (await tenantRules(tenantId)).codes.enrollmentStatus
   const rows = await db
     .select({ familyId: rosterFamilyTracker.familyId })

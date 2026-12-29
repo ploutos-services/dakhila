@@ -5,7 +5,7 @@ import { now } from './host'
 import { rosterEvaluations, persons } from '../tables'
 import { birthId } from './registry-id'
 import { and, eq } from 'drizzle-orm'
-import { classLevel, evaluationTemplateSections } from './roster-evaluation'
+import { classLevel, classStudentsToEvaluate, evaluationTemplateSections } from './roster-evaluation'
 import { enrollmentYearOf } from './year-context'
 import { swapStandbyToRecommended } from './roster-swap'
 
@@ -25,6 +25,14 @@ type EvaluationDraft = {
   recommendedCourseId: string | null
   teacherCommentCode: number | null
   internalNotes: string | null
+}
+
+async function isSubmitted(tenantId: string, classId: string, studentId: string, year: number): Promise<boolean> {
+  const [row] = await db.select({ submittedAt: rosterEvaluations.submittedAt }).from(rosterEvaluations).where(and(
+    eq(rosterEvaluations.classId, classId), eq(rosterEvaluations.studentId, studentId),
+    eq(rosterEvaluations.year, year), eq(rosterEvaluations.tenantId, tenantId),
+  )).limit(1)
+  return !!row?.submittedAt
 }
 
 /** Save a student's evaluation for a class and year — update the row, or issue a record id and create it unsubmitted. */
@@ -111,6 +119,11 @@ export async function saveEvaluationAct(tenantId: string, email: string, input: 
   // Verify class belongs to this tenant
   const cls = await classLevel(tenantId, classId)
   if (!cls) return { error: 'Class not found', saved: false }
+
+  if (!(await classStudentsToEvaluate(tenantId, classId)).some(s => s.personId === studentId)) return { error: 'This student is not in the class', saved: false }
+
+  // SUBMITTED IS CLOSED: it is what the principal approves and the family is sent. A return opens it again.
+  if (await isSubmitted(tenantId, classId, studentId, year)) return { error: 'This evaluation is submitted. The principal can return it to be changed.', saved: false }
 
   // Always save first — validate submit conditions after
   await saveEvaluationDraft(tenantId, classId, studentId, year, { responses, recommendedCourseId, teacherCommentCode, internalNotes })

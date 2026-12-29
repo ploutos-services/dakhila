@@ -98,7 +98,7 @@ export async function recoveryFields(tenantId: string, contact: { email?: string
 }
 
 /** A random 16-char password. Dead on first use — changePasswordAtNextLogin is set. */
-export function tempPassword(): string {
+function tempPassword(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'
   const bytes = crypto.getRandomValues(new Uint8Array(16))
   return Array.from(bytes, b => alphabet[b % alphabet.length]).join('')

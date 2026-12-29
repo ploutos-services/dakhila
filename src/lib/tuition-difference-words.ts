@@ -6,7 +6,7 @@ import { labelsOf, type FamilyName } from './family-label'
 export type TuitionDifferenceRow = { familyId: string; status: string; firstPaid: string | null; studentCount: number; fee: number; paid: number }
 export type TuitionDifference = TuitionDifferenceRow & { label: string }
 
-/** The rows labelled by their families' names. */
+/** The rows labelled by their families' names. @public a host calls it */
 export function differWords(rows: TuitionDifferenceRow[], names: FamilyName[]): TuitionDifference[] {
   const label = labelsOf(names)
   return rows.map(r => ({ ...r, label: label.get(r.familyId) ?? '' }))

@@ -2,13 +2,10 @@
 // was put on each task on a day: a list of things (maybe hierarchical), and a task is
 // assigned to a person for a specific day. A task is a record id; its delete is
 // refused while it holds a task or a line names it.
-import { and, asc, eq, inArray, isNull, max, sql } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import { db } from './db'
 import { nameOrder } from './rules-context'
 import { byCode } from './zoned'
-import { events, persons, volunteerLines, volunteerTasks } from '../tables'
-import { tenantTimezone } from './tenant'
-import { birthId } from './registry-id'
 import { academicYearOf } from './year-context'
 
 const fullName = (p: { firstName: string | null; lastName: string | null }) => [p.firstName, p.lastName].filter(Boolean).join(' ')

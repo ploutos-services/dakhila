@@ -10,7 +10,7 @@ export function consentText(school: string, topics: string): string {
     'HELP for help.'
 }
 
-/** What a parent sees once they have said yes — the same words as the confirmation text the campaign declares. */
+/** What a parent sees once they have said yes — the same words as the confirmation text the campaign declares. @public a host calls it */
 export function confirmationText(school: string): string {
   return `You are signed up for ${school} text messages at this number. Message frequency varies. ` +
     'Message and data rates may apply. Reply HELP for help, STOP to opt out.'

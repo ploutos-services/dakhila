@@ -1,6 +1,6 @@
 {
   "name": "@ploutosservices/dakhila",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "license": "Apache-2.0",
   "description": "A school roster API: families, classes, enrollment, evaluations and the school calendar, started by a host over ports.",
   "type": "module",
@@ -27,10 +27,13 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware --report-unused-disable-directives-severity=error .",
     "test": "vitest run",
     "build": "esbuild src/index.ts --bundle --platform=node --target=node20 --format=esm --packages=external --outfile=dist/index.js && tsc -p tsconfig.build.json",
     "contract": "tsx scripts/contract.ts",
+    "test-checks": "vitest run --config vitest.planted.config.ts",
     "check-contract": "tsx scripts/contract.ts --check",
+    "check-unused": "knip --no-progress",
     "check-imports": "tsx scripts/check-imports.ts",
     "check-addresses": "tsx scripts/check-addresses.ts"
   },
@@ -47,6 +50,9 @@
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "esbuild": "^0.28.2",
+    "knip": "6.59.0",
+    "oxlint": "1.100.0",
+    "oxlint-tsgolint": "7.1.2000",
     "tsx": "^4.23.15",
     "typescript": "7.0.2",
     "vitest": "^5.1.2"

@@ -21,6 +21,7 @@ import { hostPage } from './host'
 
 // The address is this environment's: it comes from the tenant's value for this environment, never a constant or an
 // environment branch.
+/** @public a host calls it */
 export async function familyRef(tenant: Tenant, familyId: string): Promise<FamilyRef> {
   return {
     id: familyId,

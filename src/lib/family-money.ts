@@ -28,7 +28,8 @@ import { and, eq } from 'drizzle-orm'
 import { maybeMarkEnrollmentPaid } from './enrollment-ops'
 import { birthId } from './registry-id'
 import { accountRow, bookEntry } from './ledger'
-import { bookOnce, takePayment, UNMATCHED } from './take-payment'
+import { bookOnce, takePayment, UNMATCHED, typedMoneyRefusal } from './take-payment'
+import { REFERENCED_METHODS } from '../value-lists'
 
 export type BookDirection = 'in' | 'out'
 
@@ -57,7 +58,12 @@ export async function bookFamilyMoney(
   input: BookFamilyMoney,
 ): Promise<{ familyId: string; alreadyRecorded?: true } | { error: string }> {
   const amount = Math.abs(input.amountDollars)
-  if (!(amount > 0)) return { error: 'Enter an amount greater than zero.' }
+  // A payment it settles is taken once, and money that came in by Zelle or PayPal is known by its reference. A cheque's
+  // number and a refund's citation are not keys.
+  const known = input.settlesIncomingPaymentId
+    ?? (input.direction === 'in' && (REFERENCED_METHODS as readonly string[]).includes(input.method) ? input.referenceId : null)
+  const refusal = typedMoneyRefusal(amount, { requestKey: input.requestKey, reference: known })
+  if (refusal) return { error: refusal }
 
   const [enrollment] = await db
     .select({ id: familyEnrollments.id, familyId: familyEnrollments.familyId })

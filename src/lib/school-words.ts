@@ -1,3 +1,4 @@
+import { html, type Html, type HtmlPart } from './html-escape'
 import { ports, type SchoolWord } from '../ports'
 
 /** One of the school's own words (SCHOOL_WORDS), as the host holds it for the tenant. */
@@ -7,6 +8,11 @@ export const schoolWord = (tenantId: string, key: SchoolWord) => ports().tenants
  *  written. */
 export function filled(word: string, values: Record<string, string>): string {
   return word.replace(/\{(\w+)\}/g, (all, k: string) => values[k] ?? all)
+}
+
+/** `filled` for a mail's markup: the word and its values are escaped, a value that is `html` goes in whole. */
+export function filledHtml(word: string, values: Record<string, HtmlPart>): Html {
+  return html`${word.split(/\{(\w+)\}/).map((piece, i) => i % 2 === 0 ? piece : values[piece] ?? `{${piece}}`)}`
 }
 
 /** The school's words the teacher's welcome mail carries (teacher-account-email.ts). */

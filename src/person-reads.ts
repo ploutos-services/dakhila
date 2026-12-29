@@ -1,5 +1,5 @@
 // THE ROSTER'S PERSON, STUDENT AND ROLE READS, each with its who-may. The reader keeps its words and its layout.
-import { may, scopeOfCaller } from './access'
+import { asks, rosterRows } from './reach'
 import { reaches } from './lib/roster-scope'
 import type { PersonCall, Route } from './routes'
 import { notFound, ok, S } from './op'
@@ -21,10 +21,6 @@ import { enrolledByYear, teachingByYear } from './lib/roster-view-fields'
 
 const T = '/v1/tenants/{slug}/roster'
 const OWN = "a caller without roster.read: their own family and, a teacher, this school year's students of their classes"
-/** The reads' scope (access.ts scopeOfCaller): every row for roster.read, else the caller's own. Every signed-in
- *  caller is admitted and the scope decides what they are handed: an empty list, never a refusal. */
-const scopeOf = (c: PersonCall) => scopeOfCaller(c.store, c.caller)
-const anyone = async () => true
 
 export const PERSON_READ_ROUTES: Route[] = [
   {
@@ -32,11 +28,11 @@ export const PERSON_READ_ROUTES: Route[] = [
     summary: "One page of the live persons, searched by `q` and narrowed to `role`, `limit` rows from `offset`; with the counts per role for the search.",
     permission: 'roster.read', alsoAllowed: OWN,
     query: { q: S.str, role: S.str, limit: S.num, offset: S.num },
-    allowed: anyone,
+    reach: rosterRows,
     response: S.obj({ roleCountRows: S.list(S.obj({ role: S.nullable(S.str), n: S.num })), rows: S.list(S.row('a person: id, names, role, email, phone, preferred language and family (src/lib/roster-persons-list.ts personsPage)')) }),
     handle: async c => {
       const n = (k: string, d: number) => { const v = parseInt(c.query[k] ?? '', 10); return Number.isFinite(v) ? v : d }
-      return ok(await personsPage(c.tenant.id, await scopeOf(c as PersonCall), {
+      return ok(await personsPage(c.tenant.id, c.reach, {
         q: c.query.q ?? '', role: c.query.role ?? '', limit: n('limit', 50), offset: n('offset', 0),
       }))
     },
@@ -45,15 +41,14 @@ export const PERSON_READ_ROUTES: Route[] = [
     method: 'GET', path: `${T}/students`, operationId: 'student.list',
     summary: 'The students list: every live student for roster.read, else the caller\'s own family\'s and, a teacher, their own students.',
     permission: 'roster.read', alsoAllowed: OWN,
-    allowed: anyone,
+    reach: rosterRows,
     response: S.list(S.row('a student (src/lib/roster-students.ts studentsForList)')),
-    handle: async c => ok(await studentsForList(c.tenant.id, await scopeOf(c as PersonCall))),
+    handle: async c => ok(await studentsForList(c.tenant.id, c.reach)),
   },
   {
     method: 'GET', path: `${T}/roles`, operationId: 'role.list',
     summary: "The tenant's role mailboxes: name, slug, address and description.",
-    permission: 'roster.write',
-    allowed: async c => may(c.caller, 'roster.write'),
+    ...asks('roster.write'),
     response: S.list(S.row('a roster_roles row')),
     handle: async c => ok(await tenantRoles(c.tenant.id)),
   },
@@ -61,7 +56,7 @@ export const PERSON_READ_ROUTES: Route[] = [
     method: 'GET', path: `${T}/persons/{id}/page`, operationId: 'person.page',
     summary: "One person in full: the person, the caller's own person, the family and its members, the person's classes by year with whether each class's Classroom is joined, what they taught, their field history, their classroom postings and their volunteering and events.",
     permission: 'roster.read', alsoAllowed: `${OWN}; a person outside it is not found`,
-    allowed: anyone,
+    reach: rosterRows,
     response: S.obj({
       caller: S.nullable(S.obj({ role: S.nullable(S.str), familyId: S.nullable(S.uuid) })),
       person: S.row('the persons row'),
@@ -82,7 +77,7 @@ export const PERSON_READ_ROUTES: Route[] = [
     handle: async c => {
       const pc = c as PersonCall
       const person = await getPersonById(c.tenant.id, c.params.id)
-      if (!person || !reaches(await scopeOf(pc), person)) return notFound('no such person in this tenant')
+      if (!person || !reaches(c.reach, person)) return notFound('no such person in this tenant')
       const caller = await getPersonByEmail(c.tenant.id, pc.caller.email)
       const [family, members, classes, teaching, fieldHistory, volunteering, events] = await Promise.all([
         person.familyId ? getFamily(c.tenant.id, person.familyId) : null,

@@ -1,6 +1,6 @@
 // THE COORDINATOR'S ACTS ON VOLUNTEERING WORK (lib/volunteering-writes.ts, rehearsal.ts), asked volunteer.write —
 // volunteer.delete to delete, event.write to set up a rehearsal. A refusal comes back in its own words.
-import { may } from './access'
+import { asks } from './reach'
 import type { PersonCall, Route } from './routes'
 import { field, notFound, ok, refused, S } from './op'
 import { daySheet, getList, listDays, listLists, rootOf, volunteerPool } from './lib/volunteering'
@@ -22,17 +22,15 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/lists`, operationId: 'volunteer.lists',
     summary: "The tenant's volunteering lists, one row per list (src/lib/volunteering.ts ListRow).",
-    permission: 'volunteer.read',
-    allowed: async c => may(c.caller, 'volunteer.read'),
+    ...asks('volunteer.read'),
     response: S.list(S.row('a list (src/lib/volunteering.ts ListRow)')),
     handle: async c => ok(await listLists(c.tenant.id)),
   },
   {
     method: 'GET', path: `${T}/lists/{id}`, operationId: 'volunteer.list',
     summary: "The list a task belongs to, in full: its root id, tasks, planned days and rehearsals; for a `date`, that day's sheet, the performance it is (null on an ordinary day) and its rehearsal; the pool to put people from, to volunteer.write on a date; the rehearsal defaults and the session's classes, to event.write when the list has tasks.",
-    permission: 'volunteer.read',
+    ...asks('volunteer.read'), alsoAsks: ['volunteer.write', 'event.write'],
     query: { date: S.date },
-    allowed: async c => may(c.caller, 'volunteer.read'),
     response: S.obj({
       rootId: S.uuid, list: S.row('the list (src/lib/volunteering.ts getList)'),
       days: S.list(S.row('a planned day (src/lib/volunteering.ts DayRow)')),
@@ -44,7 +42,6 @@ export const VOLUNTEERING_ROUTES: Route[] = [
       setup: S.nullable(S.obj({ defaults: S.obj({ date: S.date, performanceDate: S.date }), classes: S.list(S.row('a class of the session (src/lib/events.ts ClassChoice)')) })),
     }),
     handle: async c => {
-      const caller = (c as PersonCall).caller
       const rootId = await rootOf(c.tenant.id, c.params.id)
       if (!rootId) return notFound('no such list')
       const list = await getList(c.tenant.id, rootId)
@@ -56,8 +53,8 @@ export const VOLUNTEERING_ROUTES: Route[] = [
         date ? performancePool(c.tenant.id, rootId, date) : null,
         date ? rehearsalFor(c.tenant.id, rootId, date) : null,
       ])
-      const pool = !date || !may(caller, 'volunteer.write') ? [] : performance ? performance.pool : await volunteerPool(c.tenant.id)
-      const setup = may(caller, 'event.write') && list.tasks.length > 0
+      const pool = !date || !c.holds('volunteer.write') ? [] : performance ? performance.pool : await volunteerPool(c.tenant.id)
+      const setup = c.holds('event.write') && list.tasks.length > 0
         ? { defaults: await rehearsalDefaults(c.tenant.id), classes: await sessionClasses(c.tenant.id) }
         : null
       return ok({ rootId, list, days, rehearsals, sheet, performance, rehearsal, pool, setup })
@@ -66,8 +63,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/tasks`, operationId: 'volunteer.createTask',
     summary: "A task at the end of its parent's tasks; no parent makes a new list.",
-    permission: 'volunteer.write',
-    allowed: async c => may(c.caller, 'volunteer.write'),
+    ...asks('volunteer.write'),
     request: S.obj({ parentId: S.nullable(S.uuid), title: S.str }),
     response: S.obj({ id: S.uuid }),
     handle: async c => {
@@ -79,8 +75,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/tasks/{id}`, operationId: 'volunteer.updateTask',
     summary: "A task's title, number, notes and web address.",
-    permission: 'volunteer.write',
-    allowed: async c => may(c.caller, 'volunteer.write'),
+    ...asks('volunteer.write'),
     request: S.obj({ title: S.str, position: S.num, notes: S.str, url: S.str }),
     response: S.obj({}),
     handle: async c => {
@@ -96,8 +91,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'DELETE', path: `${T}/tasks/{id}`, operationId: 'volunteer.deleteTask',
     summary: 'A task removed when it holds no task and no day or rehearsal names it; `wasList` says whether it was a list.',
-    permission: 'volunteer.delete',
-    allowed: async c => may(c.caller, 'volunteer.delete'),
+    ...asks('volunteer.delete'),
     response: S.obj({ wasList: S.bool }),
     handle: async c => {
       const root = await rootOf(c.tenant.id, c.params.id)
@@ -109,8 +103,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/tasks/{id}/lines`, operationId: 'volunteer.addLine',
     summary: 'Another line on a task for a day — a second person on it.',
-    permission: 'volunteer.write',
-    allowed: async c => may(c.caller, 'volunteer.write'),
+    ...asks('volunteer.write'),
     request: S.obj({ date: S.date }),
     response: S.obj({}),
     handle: async c => {
@@ -123,8 +116,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'PUT', path: `${T}/tasks/{id}/put-on`, operationId: 'volunteer.putOn',
     summary: "A person put on a task for a day, as assigned or as having done it — on the named line, or on the task's line made for that day.",
-    permission: 'volunteer.write',
-    allowed: async c => may(c.caller, 'volunteer.write'),
+    ...asks('volunteer.write'),
     request: S.obj({ date: S.date, lineId: S.nullable(S.uuid), field: S.str, personId: S.nullable(S.uuid) }),
     response: S.obj({}),
     handle: async c => {
@@ -138,8 +130,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'DELETE', path: `${T}/lines/{id}`, operationId: 'volunteer.deleteLine',
     summary: 'A line removed.',
-    permission: 'volunteer.delete',
-    allowed: async c => may(c.caller, 'volunteer.delete'),
+    ...asks('volunteer.delete'),
     response: S.obj({}),
     handle: async c => {
       await deleteLine(c.tenant.id, c.params.id)
@@ -149,8 +140,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/lists/{id}/done-as-assigned`, operationId: 'volunteer.doneAsAssigned',
     summary: "On a day, every line of the list with no one recorded as doing it, done by whoever it was assigned to.",
-    permission: 'volunteer.write',
-    allowed: async c => may(c.caller, 'volunteer.write'),
+    ...asks('volunteer.write'),
     request: S.obj({ date: S.date }),
     response: S.obj({}),
     handle: async c => {
@@ -163,8 +153,7 @@ export const VOLUNTEERING_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/lists/{id}/rehearsals`, operationId: 'volunteer.createRehearsal',
     summary: "A rehearsal of the list: an event naming the list and its performance day, the ticked classes' children its audience.",
-    permission: 'event.write',
-    allowed: async c => may(c.caller, 'event.write'),
+    ...asks('event.write'),
     request: S.obj({ date: S.date, performanceDate: S.date, startTime: S.nullable(S.str), endTime: S.nullable(S.str), classIds: S.list(S.uuid) }),
     response: S.obj({ id: S.uuid }),
     handle: async c => {

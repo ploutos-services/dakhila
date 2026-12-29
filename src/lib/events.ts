@@ -7,8 +7,6 @@ import { nameOrder } from './rules-context'
 import {
   eventClasses, eventPeople, events, persons, rosterAvailableClasses, rosterCourseCatalog, rosterEnrollments, volunteerTasks,
 } from '../tables'
-import { tenantTimezone } from './tenant'
-import { birthId } from './registry-id'
 import { academicYearOf } from './year-context'
 import { familyRecipients } from './family-recipients'
 

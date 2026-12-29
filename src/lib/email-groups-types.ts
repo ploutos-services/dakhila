@@ -18,7 +18,9 @@ export type GroupRules = { languages: readonly string[]; governingBody: { group:
 const languageLabel = (l: string) => l.charAt(0).toUpperCase() + l.slice(1)
 
 /** Every group the school offers, in order: students; parents, then parents by language;
- *  teachers, then teachers by language; the governing body. */
+ *  teachers, then teachers by language; the governing body.
+ * @public a host calls it
+ */
 export function groupRows(g: GroupRules): RecipientGroup[][] {
   return [
     ['enrolled-students'],
@@ -28,7 +30,7 @@ export function groupRows(g: GroupRules): RecipientGroup[][] {
   ]
 }
 
-/** Each group's label. */
+/** Each group's label. @public a host calls it */
 export function groupLabels(g: GroupRules): Record<RecipientGroup, string> {
   const labels: Record<RecipientGroup, string> = {
     'enrolled-students': 'Enrolled students',

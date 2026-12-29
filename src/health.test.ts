@@ -15,11 +15,12 @@ describe('/api/health', () => {
   it('200 when the store answers and the door was read', async () => {
     expect(await health()).toEqual({ status: 200, body: { status: 'ok', door: 'discovery read', store: 'read' } })
   })
-  it('503 naming the store when it does not answer', async () => {
+  it('503 naming the store when it does not answer, its fault in the log alone', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     h.store = 'down'
     const a = await health()
     expect(a.status).toBe(503)
-    expect(a.body).toEqual({ status: 'error', door: 'discovery read', store: 'not reached: connect ECONNREFUSED' })
+    expect(a.body).toEqual({ status: 'error', door: 'discovery read', store: 'not reached' })
   })
   it('503 when the door was never read', async () => {
     h.door = false

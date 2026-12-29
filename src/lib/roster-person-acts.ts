@@ -1,6 +1,7 @@
-// A PERSON'S FAMILY ACTS, run by the roster API. Who may is asked inside each act, after the person is found and before
-// anything is written, so each takes the questions as functions the API answers: `mayEdit(familyId)` (roster.write, or a
-// parent of that family) and `mayRead(familyId)` (family.get's own: roster.read, or the caller's own family).
+// A PERSON'S FAMILY ACTS, run by the roster API for a caller its `reach` admitted (reach.ts personsFamilyEditor,
+// familyAddressEditor). `editor` is the host's user making the change, kept with it in the record's history.
+import { db } from './db'
+import { takenByAnother } from './db-errors'
 import { normalizeEmail } from './email-recipients'
 import { fieldOf, type FormFields } from './roster-family-acts'
 import {
@@ -8,16 +9,9 @@ import {
 } from './roster-person-family'
 import { getFamily, updateFamily, updatePerson, type PersonData } from './roster-families'
 import { courseRules } from './rules-context'
+import type { Tx } from './take-payment'
 
 export type FamilyActionResult = { ok?: boolean; error?: string; personId?: string }
-export type Questions = {
-  mayEdit: (familyId: string | null) => Promise<boolean>
-  mayRead: (familyId: string) => Promise<boolean>
-  /** Whether this address is the caller's own. */
-  isCaller: (email: string | null) => boolean
-  /** The host's user making the change, kept with it in the record's history. */
-  editor: string
-}
 
 /** Whether the person at this address is a parent of the family — own-family scope, not a role. */
 export async function isParentByRole(tenantId: string, email: string | null, targetFamilyId: string | null): Promise<boolean> {
@@ -26,80 +20,87 @@ export async function isParentByRole(tenantId: string, email: string | null, tar
   return (caller?.role === 'mother' || caller?.role === 'father') && caller.familyId === targetFamilyId
 }
 
+/** An act's writes, all of them or none; an address or a number another person holds is answered in words. */
+async function savedWhole(write: (tx: Tx) => Promise<FamilyActionResult>): Promise<FamilyActionResult> {
+  try { return await db.transaction(write) } catch (e) { return takenByAnother(e) }
+}
+
 const trimmed = (f: FormFields, k: string) => fieldOf(f, k)?.trim()
 
 /** The year of a birth date: a date has no zone, so its year is read off the day itself, never through a clock. */
 const yearOfDay = (d: string | Date) => typeof d === 'string' ? Number(d.slice(0, 4)) : d.getUTCFullYear()
 
-export async function addSpouseAct(tenantId: string, q: Questions, f: FormFields): Promise<FamilyActionResult> {
+export async function addSpouseAct(tenantId: string, editor: string, f: FormFields): Promise<FamilyActionResult> {
   const personId = fieldOf(f, 'personId') as string
   const person = await personRoleAndFamily(tenantId, personId)
   if (!person) return { error: 'Person not found' }
-  if (!await q.mayEdit(person.familyId)) return { error: 'Forbidden' }
 
   const firstName = trimmed(f, 'firstName')
   if (!firstName) return { error: 'First name is required' }
 
   const spouseRole = person.role === 'mother' ? 'father' : 'mother'
-  const familyId = await ensureFamily(tenantId, personId, person.role, q.editor)
-  const spouseId = await addFamilyPerson(tenantId, familyId, {
-    firstName,
-    lastName:  trimmed(f, 'lastName') || null,
-    email:     normalizeEmail(fieldOf(f, 'email') as string),
-    phone:     trimmed(f, 'phone') || null,
-    role:      spouseRole,
+  return savedWhole(async tx => {
+    const familyId = await ensureFamily(tenantId, personId, person.role, editor, tx)
+    const spouseId = await addFamilyPerson(tenantId, familyId, {
+      firstName,
+      lastName:  trimmed(f, 'lastName') || null,
+      email:     normalizeEmail(fieldOf(f, 'email') as string),
+      phone:     trimmed(f, 'phone') || null,
+      role:      spouseRole,
+    }, tx)
+    await updateFamily(tenantId, familyId, spouseRole === 'mother' ? { motherId: spouseId } : { fatherId: spouseId }, editor, tx)
+    return { ok: true, personId: spouseId }
   })
-  await updateFamily(tenantId, familyId, spouseRole === 'mother' ? { motherId: spouseId } : { fatherId: spouseId }, q.editor)
-  return { ok: true, personId: spouseId }
 }
 
-export async function updateFamilyAddressAct(tenantId: string, q: Questions, f: FormFields): Promise<FamilyActionResult> {
+export async function updateFamilyAddressAct(tenantId: string, editor: string, f: FormFields): Promise<FamilyActionResult> {
   const personId = fieldOf(f, 'personId')
   let familyId = fieldOf(f, 'familyId')
-
-  // No family named: the person's own, and a new one only when they have none. WHO MAY IS ASKED BEFORE THE NEW FAMILY IS
-  // MADE: a writer, or a parent for themselves. Asked after, a refused caller would already have moved the person.
-  if (!familyId && personId) {
-    const person = await personRoleAndFamily(tenantId, personId)
-    if (!person) return { error: 'Person not found' }
-    const parentThemselves = (person.role === 'mother' || person.role === 'father') && q.isCaller(person.email)
-    if (!person.familyId && !parentThemselves && !await q.mayEdit(null)) return { error: 'Forbidden' }
-    familyId = person.familyId ?? await createFamilyFor(tenantId, personId, person.role, q.editor)
-  }
-  if (!familyId) return { error: 'Family not found' }
-
-  // family.get's question and answer: 403 is "Forbidden", none is "Family not found".
-  if (!await q.mayRead(familyId)) return { error: 'Forbidden' }
-  if (!await getFamily(tenantId, familyId)) return { error: 'Family not found' }
-
-  if (!await q.mayEdit(familyId)) return { error: 'Forbidden' }
-
-  await updateFamily(tenantId, familyId, {
+  const address = {
     addr1: trimmed(f, 'addr1') || null,
     addr2: trimmed(f, 'addr2') || null,
     city:  trimmed(f, 'city')  || null,
     state: trimmed(f, 'state') || null,
     zip:   trimmed(f, 'zip')   || null,
-  }, q.editor)
+  }
+  // No family named: the person's own, and a new one only when they have none.
+  if (!familyId && personId) {
+    const person = await personRoleAndFamily(tenantId, personId)
+    if (!person) return { error: 'Person not found' }
+    if (!person.familyId) {
+      return savedWhole(async tx => {
+        await updateFamily(tenantId, await createFamilyFor(tenantId, personId, person.role, editor, tx), address, editor, tx)
+        return { ok: true }
+      })
+    }
+    familyId = person.familyId
+  }
+  if (!familyId || !await getFamily(tenantId, familyId)) return { error: 'Family not found' }
+  await updateFamily(tenantId, familyId, address, editor)
   return { ok: true }
 }
 
-export async function updatePersonAct(tenantId: string, q: Questions, f: FormFields): Promise<FamilyActionResult> {
+export async function updatePersonAct(tenantId: string, editor: string, f: FormFields): Promise<FamilyActionResult> {
   const personId = fieldOf(f, 'personId') as string
   const person = await personRoleAndFamily(tenantId, personId)
   if (!person) return { error: 'Person not found' }
-  if (!await q.mayEdit(person.familyId)) return { error: 'Forbidden' }
 
   const firstName = trimmed(f, 'firstName')
   if (!firstName) return { error: 'First name is required' }
 
+  // A FIELD THE FORM DID NOT SEND IS LEFT AS IT IS: a student's form shows no email and no phone. A field sent empty is
+  // emptied.
+  const sent = (k: string) => fieldOf(f, k) != null
+  const guardian = Number(fieldOf(f, 'guardian'))
   const updates: Partial<PersonData> = {
     firstName,
-    lastName:          trimmed(f, 'lastName') || null,
-    phone:             trimmed(f, 'phone') || null,
-    email:             normalizeEmail(fieldOf(f, 'email') as string),
-    preferredLanguage: fieldOf(f, 'preferredLanguage') || null,
-    birthDate:         fieldOf(f, 'birthDate') || null,
+    ...(sent('lastName') ? { lastName: trimmed(f, 'lastName') || null } : {}),
+    ...(sent('phone') ? { phone: trimmed(f, 'phone') || null } : {}),
+    ...(sent('email') ? { email: normalizeEmail(fieldOf(f, 'email') as string) } : {}),
+    ...(sent('preferredLanguage') ? { preferredLanguage: fieldOf(f, 'preferredLanguage') || null } : {}),
+    ...(sent('birthDate') ? { birthDate: fieldOf(f, 'birthDate') || null } : {}),
+    // Whose address a student uses: their own (0), the mother's (1), the father's (2).
+    ...(sent('guardian') && [0, 1, 2].includes(guardian) ? { guardian } : {}),
   }
 
   const rawFirstGradeYear = fieldOf(f, 'firstGradeYear')
@@ -115,15 +116,16 @@ export async function updatePersonAct(tenantId: string, q: Questions, f: FormFie
     }
   }
 
-  await updatePerson(tenantId, personId, updates, q.editor)
-  return { ok: true }
+  return savedWhole(async tx => {
+    await updatePerson(tenantId, personId, updates, editor, tx)
+    return { ok: true }
+  })
 }
 
-export async function addChildAct(tenantId: string, q: Questions, f: FormFields): Promise<FamilyActionResult> {
+export async function addChildAct(tenantId: string, editor: string, f: FormFields): Promise<FamilyActionResult> {
   const personId = fieldOf(f, 'personId') as string
   const person = await personRoleAndFamily(tenantId, personId)
   if (!person) return { error: 'Person not found' }
-  if (!await q.mayEdit(person.familyId)) return { error: 'Forbidden' }
 
   const firstName = trimmed(f, 'firstName')
   const firstGradeYear = parseInt(fieldOf(f, 'firstGradeYear') as string, 10)
@@ -134,20 +136,21 @@ export async function addChildAct(tenantId: string, q: Questions, f: FormFields)
   const earliest = yearOfDay(birthDateVal as string) + (await courseRules(tenantId)).earliestFirstGradeAge
   if (firstGradeYear < earliest) return { error: `First grade year must be at least ${earliest}` }
 
-  const familyId = await ensureFamily(tenantId, personId, person.role, q.editor)
+  const childRole = fieldOf(f, 'gender')
+  if (childRole !== 'boy' && childRole !== 'girl') return { error: 'Choose boy or girl' }
 
-  const gender = fieldOf(f, 'gender') || null
-  const childRole = gender === 'girl' ? 'girl' : 'boy'
-
-  const childId = await addFamilyPerson(tenantId, familyId, {
-    firstName,
-    lastName:          trimmed(f, 'lastName') || null,
-    gender:            childRole,
-    firstGradeYear,
-    birthDate:         fieldOf(f, 'birthDate') || null,
-    guardian:          parseInt(fieldOf(f, 'guardian') as string, 10) || 0,
-    preferredLanguage: fieldOf(f, 'preferredLanguage') || null,
-    role:              childRole,
+  return savedWhole(async tx => {
+    const familyId = await ensureFamily(tenantId, personId, person.role, editor, tx)
+    const childId = await addFamilyPerson(tenantId, familyId, {
+      firstName,
+      lastName:          trimmed(f, 'lastName') || null,
+      gender:            childRole,
+      firstGradeYear,
+      birthDate:         fieldOf(f, 'birthDate') || null,
+      guardian:          parseInt(fieldOf(f, 'guardian') as string, 10) || 0,
+      preferredLanguage: fieldOf(f, 'preferredLanguage') || null,
+      role:              childRole,
+    }, tx)
+    return { ok: true, personId: childId }
   })
-  return { ok: true, personId: childId }
 }

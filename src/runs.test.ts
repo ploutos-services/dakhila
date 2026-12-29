@@ -11,6 +11,7 @@ beforeAll(async () => {
   const { usePorts } = await import('./ports')
   const { fakePorts } = await import('./ports-fake')
   const base = fakePorts({})
+  await import('./server')
   usePorts({
     ...base,
     identity: {
@@ -90,7 +91,7 @@ describe('the seeds admit no person', () => {
     for (const r of seeds) {
       expect(r.permission).toBeNull()
       expect(r.runs).toEqual(['seed'])
-      expect(await r.allowed({} as never)).toBe(false)
+      expect(await r.reach({} as never)).toBeNull()
     }
   })
 })

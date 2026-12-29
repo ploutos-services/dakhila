@@ -16,7 +16,7 @@ export type { RecipientGroup } from './email-groups-types'
 import { groupLanguage, isGoverningBody, type RecipientGroup } from './email-groups-types'
 import { tenantRules } from './rules-context'
 
-export async function resolveGroups(
+async function resolveGroups(
   tenantId: string,
   groups: RecipientGroup[],
 ): Promise<{ group: RecipientGroup; emails: string[]; count: number }[]> {
@@ -72,8 +72,7 @@ async function resolveGroup(tenantId: string, group: RecipientGroup): Promise<st
   }
 
   // enrolled-students or enrolled-parents: need enrolled student IDs
-  // No other reader answers "every enrolled student of a year" (getEnrolledStudentIds takes one enrollment,
-  // getStudentEnrollments one student), so the group joins enrollments to the year's classes here.
+  // No other reader answers "every enrolled student of a year" (getEnrolledStudentIds takes one enrollment), so the group joins enrollments to the year's classes here.
   const enrollments = await db
     .select({ studentId: rosterEnrollments.studentId })
     .from(rosterEnrollments)

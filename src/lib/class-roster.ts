@@ -26,7 +26,7 @@ import { workspaceDomain } from './role-mailbox'
 import { courseOf } from './classroom-mirror'
 
 /** A child's grade as printed, in the school's words (enrollment.ts gradeLabel). */
-export function calcGrade(grades: Grades, firstGradeYear: number | null, schoolYear: number): string {
+function calcGrade(grades: Grades, firstGradeYear: number | null, schoolYear: number): string {
   return gradeLabel(grades, schoolYear, firstGradeYear)
 }
 

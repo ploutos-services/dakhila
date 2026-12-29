@@ -65,6 +65,7 @@ async function getAuth(subject: string) {
  *
  * OWNER is the tenant's lead teacher, and the course is created AS them — no personal
  * account, only the lead teacher — whoever asks for the course.
+ * @public a host calls it
  */
 export async function createCourse(opts: {
   tenantId: string
@@ -101,6 +102,7 @@ export async function createCourse(opts: {
  * Google refuses to add an out-of-domain student to a course at all, so a course is joined, never granted: the code and the link are the only door.
  * Both come from Google rather than being assembled here — the `cjc` link format is
  * theirs to change, and a hand-built one would break silently.
+ * @public a host calls it
  */
 export async function courseJoinInfo(tenantId: string, courseId: string): Promise<{
   enrollmentCode: string
@@ -134,6 +136,7 @@ export async function archiveCourse(tenantId: string, courseId: string, actor: A
   })
 }
 
+/** @public a host calls it */
 export async function addStudent(tenantId: string, courseId: string, email: string, actor: Actor): Promise<void | NotMade> {
   return classroomAct(tenantId, actor, await leadTeacherFor(tenantId, isProduction()), `course ${courseId}: student ${email} added`, async () => {
     const auth = await getAuth(await leadTeacherEmail(tenantId))
@@ -151,6 +154,7 @@ export async function addStudent(tenantId: string, courseId: string, email: stri
  * "The caller does not have permission" — the admin is no member of the course, and Google
  * hides external members from a non-member (a sync reads each course as its teacher for that reason). `asUser` is the account to act as — the lead teacher,
  * who owns every classroom; omitted, the lead teacher too.
+ * @public a host calls it
  */
 export async function removeStudent(tenantId: string, courseId: string, email: string, actor: Actor, asUser?: string): Promise<void | NotMade> {
   return classroomAct(tenantId, actor, asUser ?? await leadTeacherFor(tenantId, isProduction()), `course ${courseId}: student ${email} removed`, async () => {
@@ -161,6 +165,7 @@ export async function removeStudent(tenantId: string, courseId: string, email: s
   }, [email])
 }
 
+/** @public a host calls it */
 export async function addTeacher(tenantId: string, courseId: string, email: string, actor: Actor): Promise<void | NotMade> {
   return classroomAct(tenantId, actor, await leadTeacherFor(tenantId, isProduction()), `course ${courseId}: teacher ${email} added`, async () => {
     const auth = await getAuth(await leadTeacherEmail(tenantId))
@@ -173,7 +178,7 @@ export async function addTeacher(tenantId: string, courseId: string, email: stri
   }, [email])
 }
 
-/** As removeStudent: act as the course's teacher (`asUser`), not the admin. */
+/** As removeStudent: act as the course's teacher (`asUser`), not the admin. @public a host calls it */
 export async function removeTeacher(tenantId: string, courseId: string, email: string, actor: Actor, asUser?: string): Promise<void | NotMade> {
   return classroomAct(tenantId, actor, asUser ?? await leadTeacherFor(tenantId, isProduction()), `course ${courseId}: teacher ${email} removed`, async () => {
     const auth = await getAuth(asUser ?? await leadTeacherEmail(tenantId))

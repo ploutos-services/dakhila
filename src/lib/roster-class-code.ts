@@ -14,7 +14,7 @@ export function rosterClassCode(c: RosterClassCodeParts): string {
 
 /** Two class codes in level order, numbers read as numbers (X2 before X10), the rest by code point: a code is the
  *  school's identifier, so no language decides its order. */
-export function compareClassCodes(a: string, b: string): number {
+function compareClassCodes(a: string, b: string): number {
   const split = (s: string) => s.match(/\d+|\D+/g) ?? []
   const x = split(a), y = split(b)
   for (let i = 0; i < Math.min(x.length, y.length); i++) {
@@ -26,6 +26,7 @@ export function compareClassCodes(a: string, b: string): number {
 }
 
 // Classes in level order by their short form, numbers read as numbers: X1 X2 … X9 X10, Y2A Y2B … Y9 Y11.
+/** @public a host calls it */
 export function byRosterClassCode(a: RosterClassCodeParts, b: RosterClassCodeParts): number {
   return compareClassCodes(rosterClassCode(a), rosterClassCode(b))
 }

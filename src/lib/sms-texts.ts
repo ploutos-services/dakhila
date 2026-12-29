@@ -4,6 +4,7 @@
 // The rules: the number is for participants only — a participant is whoever is in the three-universes
 // map; a text from anyone else is kept, NEVER shown to staff, and answered by the one fixed reply at most once
 // in the school's `autoReplyDays`; staff texts are new texts and need the person's own yes; there is no group text.
+import { randomUUID } from 'node:crypto'
 import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm'
 import { db } from './db'
 import { persons, smsConsents, smsMessages } from '../tables'
@@ -22,6 +23,7 @@ import type { Tenant } from './tenant'
 import type { Actor } from './outward-act'
 import { deliverText, schoolNumber, type DecidedText } from './phone'
 import { TEXT_MAX_CHARS } from './texting-limits'
+import type { Tx } from './take-payment'
 
 /** A staff text this module refuses to send, and why. */
 export class TextRefused extends Error {}
@@ -29,7 +31,7 @@ export class TextRefused extends Error {}
 
 /** Whose number it is: the live person whose phone's last national-number digits (the school's phone rule) are the
  *  number's. At most one; null when none. */
-export async function personByNumber(tenantId: string, number: string): Promise<{ id: string; firstName: string; phone: string | null } | null> {
+async function personByNumber(tenantId: string, number: string): Promise<{ id: string; firstName: string; phone: string | null } | null> {
   // The last national-number digits (the school's phone rule) identify the number.
   const digits = (await tenantRules(tenantId)).locale.phone.nationalDigits
   const tail = number.replace(/\D/g, '').slice(-digits)
@@ -87,7 +89,7 @@ async function decideFor(tenantId: string, p: Person) {
 }
 
 /** What sendText would do, sending nothing — the screen shows this. */
-export async function previewText(tenantId: string, personId: string): Promise<{ ok: true } | { ok: false; refused: string }> {
+async function previewText(tenantId: string, personId: string): Promise<{ ok: true } | { ok: false; refused: string }> {
   const p = await personById(tenantId, personId)
   if (!p) return { ok: false, refused: 'No such person in this school' }
   const { decision } = await decideFor(tenantId, p)
@@ -110,19 +112,19 @@ export async function sendText(tenant: Tenant, personId: string, body: string, a
   if (!decision.ok || !number) throw new TextRefused(decision.ok ? 'No number' : decision.refused)
   const decided: DecidedText = { to: number, kind: 'new', consent: { by: 'texting-consent', whose: p.id, row: decision.consentRow }, statusCallback: await statusCallback(tenant) }
   const { sid, sentTo } = await deliverText(tenant.id, decided, text, actor)
-  await recordOut(tenant.id, sid, number, sentTo, text, p.id, 'new', sentBy)
+  await recordOut(tenant.id, sid, number, sentTo, text, p.id, sentBy)
 }
 
-async function recordOut(tenantId: string, sid: string, to: string, sentTo: string, body: string, personId: string | null, kind: 'new' | 'auto', sentBy: string | null) {
+async function recordOut(tenantId: string, sid: string, to: string, sentTo: string, body: string, personId: string, sentBy: string | null) {
   await db.insert(smsMessages).values({
     tenantId, direction: 'out', messageSid: sid, fromNumber: await schoolNumber(), toNumber: sentTo,
-    intendedTo: sentTo === to ? null : to, body, personId, kind, sentBy, status: 'queued', sentAt: now(),
-    shown: kind === 'new',
+    intendedTo: sentTo === to ? null : to, body, personId, kind: 'new', sentBy, status: 'queued', sentAt: now(),
+    shown: true,
   })
 }
 
 /** The one fixed reply: <School> and <website> filled from the tenant; the website without its scheme. */
-export async function autoReplyText(tenant: Tenant): Promise<string> {
+async function autoReplyText(tenant: Tenant): Promise<string> {
   const template = await catalogValue(tenant.id, 'sms-auto-reply')
   const website = await dowryValueOrNull(tenant.id, 'website')
   if (!website) throw new Error("The tenant's configuration has no website value, which the automatic reply names")
@@ -130,24 +132,49 @@ export async function autoReplyText(tenant: Tenant): Promise<string> {
 }
 
 /** Did this number get the reply within the school's `autoReplyDays`? Off production the reply went to the host's test recipient; its intended number counts. */
-async function repliedLately(tenantId: string, number: string): Promise<boolean> {
-  // At most one automatic reply to a number in the school's `autoReplyDays`.
-  const days = (await tenantRules(tenantId)).codes.autoReplyDays
+async function repliedLately(tx: Tx, tenantId: string, number: string, days: number): Promise<boolean> {
   const since = new Date(ports().clock.now().getTime() - days * 86_400_000)
-  const [row] = await db.select({ id: smsMessages.id }).from(smsMessages)
+  const [row] = await tx.select({ id: smsMessages.id }).from(smsMessages)
     .where(and(eq(smsMessages.tenantId, tenantId), eq(smsMessages.direction, 'out'), eq(smsMessages.kind, 'auto'),
       sql`coalesce(${smsMessages.intendedTo}, ${smsMessages.toNumber}) = ${number}`, gte(smsMessages.sentAt, since)))
     .limit(1)
   return !!row
 }
 
-async function autoReply(tenant: Tenant, number: string): Promise<void> {
-  if (await repliedLately(tenant.id, number)) return
+/** The automatic reply's row, written before the text is sent, so that of two texts arriving together one is answered: null
+ *  when the number has had its reply. Whoever looks and writes for a number holds its lock. */
+async function claimReply(tenantId: string, number: string, body: string): Promise<string | null> {
+  const days = (await tenantRules(tenantId)).codes.autoReplyDays
+  const from = await schoolNumber()
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`auto-reply:${tenantId}:${number}`}, 0))`)
+    if (await repliedLately(tx, tenantId, number, days)) return null
+    const id = randomUUID()
+    await tx.insert(smsMessages).values({
+      id, tenantId, direction: 'out', messageSid: `unsent:${id}`, fromNumber: from, toNumber: number, body, kind: 'auto', sentAt: now(), shown: false,
+    })
+    return id
+  })
+}
+
+/** At most one automatic reply to a number in the school's `autoReplyDays`. A text that was not sent gives its row back. */
+export async function autoReply(tenant: Tenant, number: string): Promise<void> {
   const body = await autoReplyText(tenant)
+  const claim = await claimReply(tenant.id, number, body)
+  if (!claim) return
   const actor: Actor = { page: hostRoute('sms-inbound'), event: 'unconsented text', caller: `…${number.slice(-4)}` }
   const decided: DecidedText = { to: number, kind: 'auto', consent: { by: 'implied', whose: `…${number.slice(-4)}` }, statusCallback: await statusCallback(tenant) }
-  const { sid, sentTo } = await deliverText(tenant.id, decided, body, actor)
-  await recordOut(tenant.id, sid, number, sentTo, body, null, 'auto', null)
+  const mine = and(eq(smsMessages.id, claim), eq(smsMessages.tenantId, tenant.id))
+  let sent: { sid: string; sentTo: string }
+  try {
+    sent = await deliverText(tenant.id, decided, body, actor)
+  } catch (e) {
+    await db.delete(smsMessages).where(mine)
+    throw e
+  }
+  await db.update(smsMessages)
+    .set({ messageSid: sent.sid, toNumber: sent.sentTo, intendedTo: sent.sentTo === number ? null : number, status: 'queued', sentAt: now() })
+    .where(mine)
 }
 
 export type InboundAct = 'end-consent' | 'nothing' | 'record-consent' | 'reply' | 'show'
@@ -211,7 +238,7 @@ export async function updateStatus(tenantId: string, sid: string, status: string
 export type ThreadRow = { id: string; direction: 'in' | 'out'; body: string; numMedia: number; at: Date; status: string | null; errorCode: string | null; intendedTo: string | null }
 
 /** A participant's thread, oldest first — shown to staff only while they are in the map with texts on (shownToStaff). */
-export async function thread(tenantId: string, personId: string): Promise<ThreadRow[]> {
+async function thread(tenantId: string, personId: string): Promise<ThreadRow[]> {
   const rows = await db.select({
     id: smsMessages.id, direction: smsMessages.direction, body: smsMessages.body, numMedia: smsMessages.numMedia,
     receivedAt: smsMessages.receivedAt, sentAt: smsMessages.sentAt, createdAt: smsMessages.createdAt,
@@ -224,7 +251,7 @@ export async function thread(tenantId: string, personId: string): Promise<Thread
 }
 
 /** Shown to staff: in the map, and texts on for the number the roster holds today. */
-export async function shownToStaff(tenantId: string, person: { id: string; phone: string | null }): Promise<boolean> {
+async function shownToStaff(tenantId: string, person: { id: string; phone: string | null }): Promise<boolean> {
   if (!(await inMap(tenantId, person.id))) return false
   return !!(await liveConsentRow(tenantId, person.id, person.phone))
 }

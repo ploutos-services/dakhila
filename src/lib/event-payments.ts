@@ -4,15 +4,13 @@
 import { and, desc, eq, gte, isNotNull } from 'drizzle-orm'
 import { db } from './db'
 import { events, eventPayments } from '../tables'
-import { tenantTimezone } from './tenant'
-import { birthId } from './registry-id'
 import { accountFor } from './ledger'
 import { todayOf } from './year-context'
 import { tenantRules } from './rules-context'
-import { moneyIn, moneyRules } from './fees'
+import { isWholeCents, moneyIn, moneyRules } from './fees'
 import { EVENT_PAYMENT_MIN, type PayableEvent, type EventPaymentData } from './event-payment-words'
 // The constants and shapes live in event-payment-words.ts, store-free; re-exported for this file's importers.
-export { EVENT_PAYMENT_MIN, EVENT_PAYMENTS_LATEST, type PayableEvent, type EventPaymentData, type EventPaymentRow } from './event-payment-words'
+export { EVENT_PAYMENT_MIN,  type PayableEvent, type EventPaymentData, type EventPaymentRow } from './event-payment-words'
 
 /** Today in the tenant's own zone, "YYYY-MM-DD" — the day a last paying day is held against. */
 export async function tenantToday(tenantId: string): Promise<string> {
@@ -32,7 +30,7 @@ export async function payableEvents(tenantId: string): Promise<PayableEvent[]> {
 /** Refuses a payment the event does not take, by name; null when it may be made. */
 export async function paymentRefusal(tenantId: string, eventId: string, amount: number): Promise<string | null> {
   if (!Number.isFinite(amount) || amount < EVENT_PAYMENT_MIN) return `The smallest payment is ${moneyIn(moneyRules(await tenantRules(tenantId)), EVENT_PAYMENT_MIN)}.`
-  if (Math.round(amount * 100) !== amount * 100) return 'An amount has at most two decimal places.'
+  if (!isWholeCents(amount)) return 'An amount has at most two decimal places.'
   const payable = await payableEvents(tenantId)
   if (!payable.some(e => e.id === eventId)) return 'This event no longer takes payments.'
   return null

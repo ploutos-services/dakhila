@@ -8,7 +8,7 @@ import { monthWords, weekdayWords } from './zoned'
 export type CalendarRules = SchoolRules['calendar']
 
 /** The school's class weekday, short in its language, for a grid's column heads. */
-export function classWeekdayShort(calendar: CalendarRules, language: string): string {
+function classWeekdayShort(calendar: CalendarRules, language: string): string {
   return weekdayWords(calendar.classWeekday, language)
 }
 
@@ -41,7 +41,7 @@ export type EventTypeOption = { id: number; name: string }
 
 export type ClassOption = { id: string; shortCode: string; section: string | null; fullName: string }
 
-/** An event's display label is (type, class), with a description only if one was added. */
+/** An event's display label is (type, class), with a description only if one was added. @public a host calls it */
 export function eventLabel(e: Pick<CalendarEvent, 'typeName' | 'classShortCode' | 'description'>): string {
   const base = [e.typeName, e.classShortCode].filter(Boolean).join(' — ')
   if (base && e.description) return `${base}: ${e.description}`

@@ -4,6 +4,7 @@
 // DWD: Google Workspace Admin → Security → API Controls → Domain-wide Delegation
 // What it can do (scopes granted, APIs enabled, plan) is measured against Google, never recalled.
 
+import { dowryValueOrNull } from './dowry'
 import { dowryValue } from './dowry'
 
 /**
@@ -20,7 +21,7 @@ export function leadTeacherEmail(tenantId: string): Promise<string> {
 // stand-in.
 export async function leadTeacherFor(tenantId: string, real: boolean): Promise<string> {
   if (real) return leadTeacherEmail(tenantId)
-  return leadTeacherEmail(tenantId).catch(() => 'the lead teacher (lead-teacher-email is not set in this environment)')
+  return await dowryValueOrNull(tenantId, 'lead-teacher-email') ?? 'the lead teacher (lead-teacher-email is not set in this environment)'
 }
 
 // The tenant's ONE sending identity is the host's — the mail port resolves it. Google Classroom is administered

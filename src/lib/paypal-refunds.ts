@@ -5,7 +5,7 @@
 // `cash_enrollment_payments` entry of the tuition part (the shape `bookFamilyMoney` books, so owed = due − total paid
 // reads it unchanged); an event's as a cash transaction out; a donation's capture booked no cash, so its refund is the
 // `paypal_refunds` row alone.
-import { and, desc, eq, inArray, isNotNull, gt, notInArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, gt, notInArray, sql } from 'drizzle-orm'
 import { db } from './db'
 import {
   cashEnrollmentPayments, events, paypalRefunds, rosterDonations, familyEnrollments,
@@ -22,7 +22,7 @@ import type { RefundKind } from './refund-press'
 import { tenantRules } from './rules-context'
 import { tenantTimezone } from './tenant'
 import { byCode, isoDayIn } from './zoned'
-import { moneyIn, moneyRules, type MoneyRules } from './fees'
+import { isWholeCents, moneyIn, moneyRules, type MoneyRules } from './fees'
 export type { RefundKind } from './refund-press'
 
 export type RefundablePayment = {
@@ -46,7 +46,7 @@ const NOT_LIVE = ['FAILED', 'CANCELLED']
 
 const cents = (v: number) => Math.round(v * 100) / 100
 
-export async function refundedByCapture(tenantId: string): Promise<Map<string, number>> {
+async function refundedByCapture(tenantId: string): Promise<Map<string, number>> {
   const rows = await db.select({ captureId: paypalRefunds.captureId, total: sql<string>`sum(${paypalRefunds.amount})` })
     .from(paypalRefunds)
     .where(and(eq(paypalRefunds.tenantId, tenantId), notInArray(paypalRefunds.status, NOT_LIVE)))
@@ -138,7 +138,7 @@ export { refundPressRefusal } from './refund-press'
 /** Refuses an amount the payment cannot give back, by name; null when it may be refunded. */
 export function refundAmountRefusal(amount: number, remainder: number, m: MoneyRules): string | null {
   if (!Number.isFinite(amount) || amount <= 0) return 'Enter an amount greater than zero.'
-  if (Math.round(amount * 100) !== amount * 100) return 'An amount has at most two decimal places.'
+  if (!isWholeCents(amount)) return 'An amount has at most two decimal places.'
   if (cents(amount) > cents(remainder)) return `At most ${moneyIn(m, remainder)} is left to refund on this payment.`
   return null
 }
@@ -231,12 +231,3 @@ export async function settlePendingRefunds(tenantId: string): Promise<void> {
 }
 
 export type RefundRow = { refundId: string; kind: RefundKind; amount: number; status: string; refundedFee: number | null; when: string }
-
-/** The tenant's refunds, newest first. */
-export async function refundsMade(tenantId: string): Promise<RefundRow[]> {
-  const rows = await db.select().from(paypalRefunds).where(eq(paypalRefunds.tenantId, tenantId)).orderBy(desc(paypalRefunds.createdAt))
-  return rows.map(r => ({
-    refundId: r.refundId, kind: r.paymentKind as RefundKind, amount: Number(r.amount), status: r.status,
-    refundedFee: r.refundedFee == null ? null : Number(r.refundedFee), when: r.createdAt.toISOString(),
-  }))
-}

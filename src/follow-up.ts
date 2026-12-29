@@ -1,7 +1,7 @@
 // THE FOLLOW-UP TRACKER: its reads and its two acts. A roster writer sees and sets every family; anyone else sees their own family and sets it to one of the statuses the school lets a family set
 // (SchoolRules.codes.enrollmentStatus.familyMaySet).
-import { may, ownFamilyOf } from './access'
-import type { PersonCall, Route } from './routes'
+import { allOrOwnFamily, asks, permissionOrFamily } from './reach'
+import type { Route } from './routes'
 import { badRequest, field, ok, refused, S } from './op'
 import { enrollmentYearOf } from './lib/year-context'
 import { tenantRules } from './lib/rules-context'
@@ -17,7 +17,7 @@ export const FOLLOW_UP_ROUTES: Route[] = [
     summary: "The follow-up tracker for a year: every family's row and the tenant's family ids for a roster writer, the caller's own family's row for anyone else; and the last year each of those families enrolled.",
     permission: 'roster.write', alsoAllowed: OWN,
     textParams: ['year'],
-    allowed: async () => true,
+    reach: allOrOwnFamily('roster.write'),
     response: S.obj({
       lastEnrolled: S.list(S.obj({ familyId: S.nullable(S.uuid), lastYear: S.nullable(S.num) })),
       familyId: S.nullable(S.uuid),
@@ -25,16 +25,15 @@ export const FOLLOW_UP_ROUTES: Route[] = [
       familyIds: S.list(S.uuid),
     }),
     handle: async c => {
-      const pc = c as PersonCall
       const year = parseInt(c.params.year)
       if (!Number.isFinite(year)) return badRequest('year must be a number')
-      if (may(pc.caller, 'roster.write')) {
+      if (c.reach === 'all') {
         return ok({
           lastEnrolled: await lastEnrolledYears(c.tenant.id), familyId: null,
           rows: await followUpRows(c.tenant.id, year), familyIds: (await tenantFamilyIds(c.tenant.id)).map(f => f.id),
         })
       }
-      const familyId = await ownFamilyOf(c.store, pc.caller)
+      const familyId = c.reach.family
       if (!familyId) return ok({ lastEnrolled: [], familyId: null, rows: [], familyIds: [] })
       return ok({
         lastEnrolled: await lastEnrolledYears(c.tenant.id, familyId), familyId,
@@ -47,15 +46,14 @@ export const FOLLOW_UP_ROUTES: Route[] = [
     summary: "A family's tracker status for a year. Registered is derived from payment and is refused; a family sets its own row only to the statuses the school lets a family set.",
     permission: 'roster.write', alsoAllowed: OWN,
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'roster.write') || (await ownFamilyOf(c.store, c.caller)) === c.params.id,
+    reach: permissionOrFamily('roster.write', c => c.params.id),
     request: S.obj({ status: S.num }),
     response: S.obj({ ok: S.bool }),
     handle: async c => {
-      const pc = c as PersonCall
       const status = field.num(c.body, 'status')
       const codes = (await tenantRules(c.tenant.id)).codes.enrollmentStatus
       if (status === codes.registered) return refused('Registered status is derived from payment and cannot be set manually.')
-      if (!may(pc.caller, 'roster.write') && !codes.familyMaySet.includes(status)) return refused('Forbidden')
+      if (c.reach !== 'all' && !codes.familyMaySet.includes(status)) return refused('Forbidden')
       await upsertTrackerStatusUpdate(c.tenant.id, c.params.id, Number(c.params.year), status)
       return ok({ ok: true })
     },
@@ -63,8 +61,7 @@ export const FOLLOW_UP_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/backfill`, operationId: 'followUp.backfill',
     summary: "Every family put on next enrollment year's tracker as invited.",
-    permission: 'roster.write',
-    allowed: async c => may(c.caller, 'roster.write'),
+    ...asks('roster.write'),
     response: S.obj({ ok: S.bool }),
     handle: async c => {
       const { invited } = (await tenantRules(c.tenant.id)).codes.enrollmentStatus

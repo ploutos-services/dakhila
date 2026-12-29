@@ -11,37 +11,14 @@ import { and, inArray, isNull, eq } from 'drizzle-orm'
 import { db } from './db'
 import { persons } from '../tables'
 import { rosterOn } from './modules'
-import { textingStates, type TextingState } from './sms-consent'
+import { textingStates } from './sms-consent'
+import type { BlockFacts } from './sms-block-words'
 import { dashboardUrl } from './family-ref'
-import { esc } from './html-escape'
 import type { Tenant } from './tenant'
 import { schoolWord } from './school-words'
 
-/** Each state's line; the reminder a yes gets is the school's words (the school word `texting-reminder`). */
-export function stateLines(reminder: string): Record<TextingState, string> {
-  return {
-    send: `we will send ${reminder}`,
-    'do-not-send': 'you have opted not to get SMS',
-    ask: 'please update your preference',
-  }
-}
-
-export type Block = { text: string; html: string }
-
-/** The block's words for its lines and its link — pure. `place` names where the link goes (the school's words). */
-export function blockOf(lines: { phone: string; state: TextingState }[], url: string, reminder: string, place: string): Block | null {
-  if (lines.length === 0) return null
-  const STATE_LINE = stateLines(reminder)
-  const text = ['Text messages:', ...lines.map(l => `  ${l.phone}: ${STATE_LINE[l.state]}`),
-    `To change yours, sign in to ${place}: ${url}`].join('\n')
-  const html = `<p>Text messages:</p>
-<ul>${lines.map(l => `<li>${esc(l.phone)}: ${esc(STATE_LINE[l.state])}</li>`).join('')}</ul>
-<p>To change yours, sign in to <a href="${esc(url)}">${esc(place)}</a>.</p>`
-  return { text, html }
-}
-
-/** The block for an email to these people — null for a tenant without the roster module, or when none has a number. */
-export async function smsPreferenceBlock(tenant: Tenant, personIds: string[]): Promise<Block | null> {
+/** The block's facts for an email to these people — null for a tenant without the roster module, or when none has a number. */
+export async function smsPreferenceBlock(tenant: Tenant, personIds: string[]): Promise<BlockFacts | null> {
   if (!(await rosterOn(tenant.id))) return null
   if (personIds.length === 0) return null
   const people = await db.select({ id: persons.id, phone: persons.phone }).from(persons)
@@ -54,6 +31,6 @@ export async function smsPreferenceBlock(tenant: Tenant, personIds: string[]): P
     return p?.phone && s ? [{ phone: p.phone, state: s.state }] : []
   })
   if (lines.length === 0) return null
-  return blockOf(lines, await dashboardUrl(tenant), await schoolWord(tenant.id, 'texting-reminder'),
-    await schoolWord(tenant.id, 'preference-place'))
+  return { lines, url: await dashboardUrl(tenant), reminder: await schoolWord(tenant.id, 'texting-reminder'),
+    place: await schoolWord(tenant.id, 'preference-place') }
 }

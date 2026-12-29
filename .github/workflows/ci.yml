@@ -26,6 +26,9 @@ jobs:
       - name: Types
         run: npm run typecheck
 
+      - name: Lint
+        run: npm run lint
+
       - name: Tests
         run: npm test
 
@@ -34,6 +37,12 @@ jobs:
 
       - name: The contract is the route table
         run: npm run check-contract
+
+      - name: Every check is seen to fail
+        run: npm run test-checks
+
+      - name: No file, export or package that nobody uses
+        run: npm run check-unused
 
       - name: Imports stay inside the repository
         run: npm run check-imports

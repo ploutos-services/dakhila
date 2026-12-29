@@ -18,7 +18,7 @@ import { accountRow, bookEntry, removeEntry, entriesByIds } from './ledger'
 import { payableEvents, EVENT_PAYMENT_MIN } from './event-payments'
 import { tenantRules } from './rules-context'
 import { byCode } from './zoned'
-import { moneyIn, moneyRules } from './fees'
+import { isWholeCents, moneyIn, moneyRules } from './fees'
 import { schoolWord } from './school-words'
 import { randomUUID } from 'node:crypto'
 import { bookOnce, matchDonation, retakePayment, takePayment, WAITING_ON_A_PERSON, type Tx } from './take-payment'
@@ -454,7 +454,7 @@ export async function recordZelleEventPayment(
   tenantId: string, userId: string, familyId: string, eventId: string, amount: number, receivedOn: string, referenceId: string, notes: string | null, requestKey: string | null,
 ): Promise<{ error: string } | { id: string; alreadyRecorded?: true }> {
   if (!Number.isFinite(amount) || amount < EVENT_PAYMENT_MIN) return { error: `The smallest payment is ${moneyIn(moneyRules(await tenantRules(tenantId)), EVENT_PAYMENT_MIN)}.` }
-  if (Math.round(amount * 100) !== amount * 100) return { error: 'An amount has at most two decimal places.' }
+  if (!isWholeCents(amount)) return { error: 'An amount has at most two decimal places.' }
   const ref = referenceId.trim()
   if (!ref) return { error: 'Zelle ID is required.' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedOn)) return { error: 'Enter the day the Zelle was sent.' }

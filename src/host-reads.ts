@@ -2,7 +2,7 @@
 // brief, a class's year, a family's teachers with no school account, who wrote a newsletter, and each linked class's
 // teachers. Each is scoped to the path's tenant (another tenant's id or address answers nothing). Some are called by the host's runs (runs.ts), each named in `runs`; a run is limited by the handler.
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
-import { may } from './access'
+import { addressReader, asks } from './reach'
 import type { Call, Route } from './routes'
 import { BodyRefused, field, notFound, ok, S } from './op'
 import { cashEnrollmentPayments, familyEnrollments, persons, rosterAvailableClasses, rosterFamilies, rosterRoles, rosterTeachers } from './tables'
@@ -39,7 +39,7 @@ export const HOST_READ_ROUTES: Route[] = [
     permission: 'google.read',
     runs: ['course-links'],
     request: S.obj({ addresses: S.list(S.str), rule: S.str, 'with?': S.nullable(S.list(S.str)) }),
-    allowed: async c => may(c.caller, 'google.read') && (!withOf(c.body).includes('contact') || may(c.caller, 'roster.read')),
+    reach: addressReader,
     response: S.list(S.obj({
       address: S.str, id: S.uuid, firstName: S.str, lastName: S.nullable(S.str), email: S.nullable(S.str),
       classroomEmail: S.nullable(S.str), familyId: S.nullable(S.uuid),
@@ -51,7 +51,7 @@ export const HOST_READ_ROUTES: Route[] = [
       const rule = ruleOf(c.body)
       const want = withOf(c.body)
       // A run may ask own-exact only, with nothing added.
-      if (!c.caller && (rule !== 'own-exact' || want.length)) return forbidden(`${(c.actor as { verb: string }).verb} may ask own-exact alone, with nothing added`)
+      if (c.reach !== 'all' && (rule !== 'own-exact' || want.length)) return forbidden(`${(c.actor as { verb: string }).verb} may ask own-exact alone, with nothing added`)
       const raw = field.strs(c.body, 'addresses')
       const asked = rule === 'own-exact' ? [...new Set(raw)] : [...new Set(raw.map(lc).filter(Boolean))]
       if (!asked.length) return ok([])
@@ -84,11 +84,10 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/persons/names`, operationId: 'person.names',
     summary: "First and last names of the given persons in the tenant, deleted persons included, so ids held in older records still resolve.",
-    permission: 'google.read',
+    ...asks('google.read'),
     // The host names a newsletter's author for every reader of the posting, a family among them.
     runs: ['newsletter-authors'],
     request: S.obj({ ids: S.list(S.uuid) }),
-    allowed: async c => may(c.caller, 'google.read'),
     response: S.list(S.obj({ id: S.uuid, firstName: S.str, lastName: S.nullable(S.str) })),
     handle: async c => {
       const want = ids(c.body, 'ids')
@@ -100,9 +99,8 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/families/numbers`, operationId: 'family.numbers',
     summary: "The family number (legacy_family_id) of each given family in the tenant.",
-    permission: 'google.read',
+    ...asks('google.read'),
     request: S.obj({ ids: S.list(S.uuid) }),
-    allowed: async c => may(c.caller, 'google.read'),
     response: S.list(S.obj({ id: S.uuid, legacyFamilyId: S.nullable(S.num) })),
     handle: async c => {
       const want = ids(c.body, 'ids')
@@ -114,8 +112,7 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/persons/{id}/brief`, operationId: 'person.brief',
     summary: "A person's first and last name, e-mail address and family id, deleted persons included; 404 when the tenant holds no such person.",
-    permission: 'google.write',
-    allowed: async c => may(c.caller, 'google.write'),
+    ...asks('google.write'),
     response: S.obj({ firstName: S.str, lastName: S.nullable(S.str), email: S.nullable(S.str), familyId: S.nullable(S.uuid) }),
     handle: async c => {
       const [p] = await c.store.select({ firstName: persons.firstName, lastName: persons.lastName, email: persons.email, familyId: persons.familyId })
@@ -126,8 +123,7 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/classes/{id}/brief`, operationId: 'class.brief',
     summary: "A class's year and section; 404 when the tenant holds no such class.",
-    permission: 'google.write',
-    allowed: async c => may(c.caller, 'google.write'),
+    ...asks('google.write'),
     response: S.obj({ year: S.num, section: S.nullable(S.str) }),
     handle: async c => {
       const [k] = await c.store.select({ year: rosterAvailableClasses.year, section: rosterAvailableClasses.section })
@@ -138,9 +134,8 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/families/{id}/teachers-without-account`, operationId: 'family.teachersWithoutAccount',
     summary: "The family's live members and its mother and father who teach a class of `year` and hold no school address, by id: the people a principal may make a school account for. `year` is required (400 without it).",
-    permission: 'roster.write',
+    ...asks('roster.write'),
     query: { year: S.num },
-    allowed: async c => may(c.caller, 'roster.write'),
     response: S.list(S.obj({ id: S.uuid, firstName: S.str, lastName: S.nullable(S.str) })),
     handle: async c => {
       const year = parseInt(c.query.year ?? '', 10)
@@ -164,10 +159,9 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/persons/identities`, operationId: 'person.identities',
     summary: "Who each address is in the tenant: a live person's own address first, then a school classroom address, else unknown (resolveAddressIdentity), per address.",
-    permission: 'newsletter.read',
+    ...asks('newsletter.read'),
     runs: ['newsletter-authors'],
     request: S.obj({ addresses: S.list(S.str) }),
-    allowed: async c => may(c.caller, 'newsletter.read'),
     response: S.list(S.obj({ address: S.str, identity: S.row('src/lib/address-identity.ts AddressIdentity') })),
     handle: async c => {
       const asked = [...new Set(field.strs(c.body, 'addresses'))]
@@ -177,10 +171,9 @@ export const HOST_READ_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/classroom/teacher-addresses`, operationId: 'classroom.teacherAddresses',
     summary: "For each class of `year` linked to a Google Classroom course, by class id: the course and its live teachers, the lead first then by person id, each with their school classroom address (null when none), whether they lead, and their names. `year` is required (400 without it).",
-    permission: 'google.read',
+    ...asks('google.read'),
     runs: ['meet-teachers'],
     query: { year: S.num },
-    allowed: async c => may(c.caller, 'google.read'),
     response: S.list(S.obj({
       classId: S.uuid, courseId: S.str,
       teachers: S.list(S.obj({ address: S.nullable(S.str), isLead: S.bool, firstName: S.str, lastName: S.nullable(S.str) })),
@@ -212,9 +205,8 @@ export const HOST_READ_ROUTES: Route[] = [
     // host sends as a tenant's role and reads that role's mailbox here, not from this table.
     method: 'GET', path: `${T}/roles/directory`, operationId: 'role.directory',
     summary: "The tenant's role mailboxes by slug: each role's slug and its address (null when the tenant declares none).",
-    permission: 'roster.write',
+    ...asks('roster.write'),
     runs: ['role-mailboxes'],
-    allowed: async c => may(c.caller, 'roster.write'),
     response: S.list(S.obj({ slug: S.str, email: S.nullable(S.str) })),
     handle: async c => ok(await c.store.select({ slug: rosterRoles.slug, email: rosterRoles.email }).from(rosterRoles)
       .where(eq(rosterRoles.tenantId, c.tenant.id)).orderBy(asc(rosterRoles.slug))),
@@ -224,10 +216,9 @@ export const HOST_READ_ROUTES: Route[] = [
     // or sender that a live person of the tenant holds, as their email or their school (Classroom) email.
     method: 'POST', path: `${T}/persons/holding`, operationId: 'role.personHolding',
     summary: "Whether a live person of the tenant holds the address, lower-cased and trimmed, as their email or their school (Classroom) email: the person's id and which, or null.",
-    permission: 'roster.read',
+    ...asks('roster.read'),
     runs: ['role-mailboxes'],
     request: S.obj({ address: S.str }),
-    allowed: async c => may(c.caller, 'roster.read'),
     response: S.obj({ person: S.nullable(S.obj({ id: S.uuid, as: S.str })) }),
     handle: async c => {
       const a = lc(field.str(c.body, 'address'))
@@ -244,10 +235,9 @@ export const HOST_READ_ROUTES: Route[] = [
     // ledger prints, beside each of its own transactions, the enrollment payment booked to it; it reads them here.
     method: 'POST', path: `${T}/cash/enrollment-payments`, operationId: 'cash.enrollmentPayments',
     summary: "The enrollment payments booked to the given ledger transactions: each one's transaction, processing fee, method, school year and family (id and number); and feeTotal, the processing fees of every payment of the tenant booked to a transaction.",
-    permission: 'bursar.read',
+    ...asks('bursar.read'),
     runs: ['cash-ledger'],
     request: S.obj({ transactionIds: S.list(S.str) }),
-    allowed: async c => may(c.caller, 'bursar.read'),
     response: S.obj({
       payments: S.list(S.obj({
         transactionId: S.uuid, processingFee: S.nullable(S.str), method: S.str, year: S.nullable(S.num),
@@ -278,10 +268,9 @@ export const HOST_READ_ROUTES: Route[] = [
     // a link tenant when a person there holds it as their email, deleted or not. The host asks here, not its tables.
     method: 'POST', path: `${T}/persons/addresses-held`, operationId: 'person.addressesHeld',
     summary: "Of the addresses asked, those a person of the tenant holds as their email: lower-cased and trimmed, deleted persons included.",
-    permission: 'roster.read',
+    ...asks('roster.read'),
     runs: ['link-reach'],
     request: S.obj({ addresses: S.list(S.str) }),
-    allowed: async c => may(c.caller, 'roster.read'),
     response: S.obj({ held: S.list(S.str) }),
     handle: async c => {
       const asked = [...new Set(field.strs(c.body, 'addresses').map(lc).filter(Boolean))]

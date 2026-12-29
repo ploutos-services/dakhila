@@ -41,7 +41,7 @@ function endOfDayIn(day: string, tz: string): Date {
 
 /** A payment's moment: when it was recorded, or the end of its paid day when that is earlier (a Zelle synced
  *  days after it was sent). */
-export function paymentMoment(p: { paidAt: string | null; createdAt: Date | string }, tz: string): Date {
+function paymentMoment(p: { paidAt: string | null; createdAt: Date | string }, tz: string): Date {
   const recorded = new Date(p.createdAt)
   if (!p.paidAt) return recorded
   const endOfPaidDay = endOfDayIn(p.paidAt.slice(0, 10), tz)

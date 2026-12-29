@@ -2,8 +2,8 @@
 // token names — the address they signed in with at the door, never an id (lib/seam-answers.ts). The host checks the
 // visitor's token, exchanges it for this API and words the address rule's two refusals; here those refusals are named
 // codes. The session read is `session.mine`.
-import { may } from './access'
-import type { PersonCall, Route, Answer } from './routes'
+import { signedIn } from './reach'
+import type { Answer, PersonCall, Route } from './routes'
 import { ok, S } from './op'
 import { requireTenant } from './lib/roster-public-url'
 import { CLASSROOM_ADDRESS_MESSAGE } from './lib/address-identity'
@@ -24,7 +24,7 @@ export const SEAM_ROUTES: Route[] = [
     method: 'GET', path: `${T}/family-card`, operationId: 'seam.familyCard',
     summary: "The family card: the caller's family — its eligible people with their classes this session year, and the family's card from the current run — or `family` false. 422 classroom-address when the caller signed in with a classroom address.",
     permission: null, alsoAllowed: ADDRESS_RULE, addressOnly: true,
-    allowed: async () => true,
+    reach: signedIn,
     response: S.row('the family card (src/lib/seam-answers.ts familyCardAnswer)'),
     handle: async c => answerOf(await familyCardAnswer(await requireTenant(c.tenant.id), (c as PersonCall).caller.email)),
   },
@@ -32,19 +32,16 @@ export const SEAM_ROUTES: Route[] = [
     method: 'GET', path: `${T}/teacher-card`, operationId: 'seam.teacherCard',
     summary: "The teacher card: the caller's classrooms this session year, each with its roster classes and students. 422 classroom-address for a classroom address, no-such-account for an address no person holds.",
     permission: null, alsoAllowed: ADDRESS_RULE, addressOnly: true,
-    allowed: async () => true,
+    reach: signedIn,
     response: S.row('the teacher card (src/lib/seam-answers.ts teacherCardAnswer)'),
     handle: async c => answerOf(await teacherCardAnswer(await requireTenant(c.tenant.id), (c as PersonCall).caller.email)),
   },
   {
     method: 'GET', path: `${T}/family-context`, operationId: 'seam.familyContext',
     summary: "The chatbot context: the caller's family de-identified, the help that fits them, and the principal's work when the caller may write the roster (null otherwise).",
-    permission: null, alsoAllowed: `${ADDRESS_RULE}; the principal's work only to a roster.write holder`, addressOnly: true,
-    allowed: async () => true,
+    permission: null, alsoAllowed: `${ADDRESS_RULE}; the principal's work only to a roster.write holder`, alsoAsks: ['roster.write'], addressOnly: true,
+    reach: signedIn,
     response: S.row('the family context (src/lib/seam-answers.ts familyContextAnswer)'),
-    handle: async c => {
-      const pc = c as PersonCall
-      return ok(await familyContextAnswer(await requireTenant(c.tenant.id), pc.caller.email, await may(pc.caller, 'roster.write')))
-    },
+    handle: async c => ok(await familyContextAnswer(await requireTenant(c.tenant.id), (c as PersonCall).caller.email, c.holds('roster.write'))),
   },
 ]

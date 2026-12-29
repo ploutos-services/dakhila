@@ -12,6 +12,7 @@ export type Relationship = {
 }
 
 // Returns true if this person has at least one active spouse relationship
+/** @public a host calls it */
 export function hasActiveSpouse(personId: string, relationships: Relationship[]): boolean {
   return relationships.some(r =>
     r.type === 'spouse' &&
@@ -34,6 +35,7 @@ export type RelatedPerson = {
   endYear: number | null
 }
 
+/** @public a host calls it */
 export function displayName(p: Pick<Person, 'firstName' | 'middleName' | 'lastName'>): string {
   return [p.firstName, p.middleName, p.lastName].filter(Boolean).join(' ')
 }
@@ -75,6 +77,7 @@ export function relationshipLabel(type: string, gender: string | null | undefine
  * knowledge is used rather than discarded. Names compare in the order the caller hands in (its language's collation).
  */
 type SiblingFields = Pick<Person, 'birthOrder' | 'birthYear' | 'firstName' | 'middleName' | 'lastName'>
+/** @public a host calls it */
 export function siblingOrder(byName: (a: string, b: string) => number): (a: SiblingFields, b: SiblingFields) => number {
   return (a, b) => {
     if (a.birthOrder != null && b.birthOrder != null) return a.birthOrder - b.birthOrder

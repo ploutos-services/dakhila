@@ -9,7 +9,6 @@ import {
   rosterEnrollments, rosterAvailableClasses, rosterCourseCatalog,
   rosterTeachers, rosterEvaluations,
   familyEnrollments, cashEnrollmentPayments,
-  rosterFamilies, persons,
 } from '../tables'
 import { courseOf } from './classroom-mirror'
 import { usersByIds } from './record-history'

@@ -4,7 +4,7 @@ import { isNotMade } from './not-made'
 import type { TeacherType } from './teacher-type'
 import { db } from './db'
 import { now } from './host'
-import { rosterEnrollments, rosterAvailableClasses, rosterCourseCatalog, rosterTeachers } from '../tables'
+import { persons, rosterEnrollments, rosterAvailableClasses, rosterCourseCatalog, rosterTeachers } from '../tables'
 import { birthId, dropIds } from './registry-id'
 import { unlinkClass } from './classroom-mirror'
 import { eq, and, inArray, isNull, isNotNull } from 'drizzle-orm'
@@ -107,8 +107,14 @@ export async function setClassSection(tenantId: string, classId: string, section
     ))
 }
 
-/** Make a person a teacher of each class that does not already have them, as the type given. */
-export async function assignTeacherToClasses(tenantId: string, classIds: string[], personId: string, typeOfTeacher: TeacherType): Promise<void> {
+/** Make a person a teacher of each class that does not already have them, as the type given; false, with nothing written,
+ *  when the person or a class is not the tenant's. */
+export async function assignTeacherToClasses(tenantId: string, classIds: string[], personId: string, typeOfTeacher: TeacherType): Promise<boolean> {
+  const [person] = await db.select({ id: persons.id }).from(persons)
+    .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId), isNull(persons.deletedAt))).limit(1)
+  const classes = await db.select({ id: rosterAvailableClasses.id }).from(rosterAvailableClasses)
+    .where(and(eq(rosterAvailableClasses.tenantId, tenantId), inArray(rosterAvailableClasses.id, classIds)))
+  if (!person || classes.length !== new Set(classIds).size) return false
   for (const classId of classIds) {
     const existing = await db.select().from(rosterTeachers)
       .where(and(eq(rosterTeachers.classId, classId), eq(rosterTeachers.personId, personId)))
@@ -117,6 +123,7 @@ export async function assignTeacherToClasses(tenantId: string, classIds: string[
       await db.insert(rosterTeachers).values({ tenantId, classId, personId, typeOfTeacher })
     }
   }
+  return true
 }
 
 /** Change what a person is in each of the classes — lead, regular or backup. */

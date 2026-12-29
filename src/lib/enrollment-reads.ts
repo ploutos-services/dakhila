@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { db } from './db'
 import { cashEnrollmentPayments, persons, rosterFamilies, rosterFamilyTracker, familyEnrollments } from '../tables'
 import { personNames } from './person-names'
-import { type FamilyName, labelsOf, personName } from './family-label'
+import { type FamilyName, personName } from './family-label'
 
 /** The year's tracker rows whose status is one of `statuses`, with the registration date. */
 export function trackerRowsWithStatus(tenantId: string, year: number, statuses: number[]) {
@@ -61,11 +61,6 @@ export async function familyNames(tenantId: string, familyIds: string[]): Promis
   }))
 }
 
-/** Each family named by its parents ("Mother / Father"), or "Family <legacy id>" when it has none named. */
-export async function familyLabels(tenantId: string, familyIds: string[]): Promise<Map<string, string>> {
-  return labelsOf(await familyNames(tenantId, familyIds))
-}
-
 /** Every family of the tenant's names — the list a bursar chooses from when a payment is matched to an event,
  * labelled and sorted by familyOptions. roster_families keeps no deleted rows. */
 export async function tenantFamilyNames(tenantId: string): Promise<FamilyName[]> {
@@ -84,20 +79,6 @@ export async function soleFamilyOfAddresses(tenantId: string, addresses: string[
   const families = new Map<string, Set<string>>()
   for (const r of rows) if (r.familyId) families.set(r.email, (families.get(r.email) ?? new Set()).add(r.familyId))
   return new Map([...families].filter(([, f]) => f.size === 1).map(([e, f]) => [e, [...f][0]]))
-}
-
-/** Money received toward each of the given enrollments, summed. */
-export async function paymentTotalsByEnrollment(enrollmentIds: string[]): Promise<{ enrollmentId: string; total: number }[]> {
-  if (!enrollmentIds.length) return []
-  return (await db
-    .select({
-      enrollmentId: cashEnrollmentPayments.enrollmentId,
-      total: sql<string>`coalesce(sum(amount), 0)`,
-    })
-    .from(cashEnrollmentPayments)
-    .where(inArray(cashEnrollmentPayments.enrollmentId, enrollmentIds))
-    .groupBy(cashEnrollmentPayments.enrollmentId)
-  ).map(r => ({ enrollmentId: r.enrollmentId, total: parseFloat(r.total as unknown as string) }))
 }
 
 /** The tenant's family row, whole; null when it is not the tenant's. */

@@ -1,8 +1,6 @@
 // What every operation file shares: the answers in the roster's shapes, the body's fields read by type, the contract's
-// schema words, and the two who-may rules (a permission, or the caller's own family).
-import type { Permission } from './access-rule'
-import { may, ownFamilyOf } from './access'
-import type { Answer, PersonCall, Schema } from './routes'
+// schema words, and the family a caller reaches.
+import type { Answer, Call, Schema } from './routes'
 
 export const ok = (body: unknown): Answer => ({ status: 200, body })
 export const notFound = (what: string): Answer => ({ status: 404, body: { error: what, code: 'not_found' } })
@@ -93,9 +91,6 @@ export const S = {
   done: { type: 'object', required: ['success'], properties: { success: { type: 'boolean' } } } as Schema,
 }
 
-/** Who may: the permission, or — when `ownFamily` names the family the call is about — the caller's own family. */
-export async function mayOrOwn(c: PersonCall, permission: Permission, familyId: string | null): Promise<boolean> {
-  if (may(c.caller, permission)) return true
-  return familyId !== null && (await ownFamilyOf(c.store, c.caller)) === familyId
-}
+/** The one family the caller reaches; null when they reach none, or every one. */
+export const familyReached = (c: Call): string | null => c.reach === 'all' ? null : c.reach.family
 export const OWN_FAMILY = "the caller's own family: their live person's family in the tenant, matched by the address they signed in with"

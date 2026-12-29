@@ -5,6 +5,7 @@ import { describe, it, expect, vi } from 'vitest'
 const held = vi.hoisted(() => ({ v: null as string | null }))
 vi.mock('./dowry', () => ({
   dowryValue: async () => { if (held.v === null) throw new Error('no lead teacher address is held'); return held.v },
+  dowryValueOrNull: async () => held.v,
 }))
 
 describe('leadTeacherFor', () => {

@@ -1,0 +1,192 @@
+bursar.importPaypal: owner, principal, accounting
+bursar.importZelle: owner, principal, accounting
+bursar.page: owner, principal, accounting, office-reader
+bursar.reconcilePaypalFees: owner, principal, accounting
+bursar.refund: owner, principal, accounting
+calendar.addEvent: owner, principal
+calendar.addEventType: owner
+calendar.choices: owner, principal
+calendar.deleteEvent: owner, principal
+calendar.deleteEventType: owner
+calendar.describeEvent: owner, principal
+calendar.renameEventType: owner
+calendar.sync: owner, principal
+calendar.toggleDay: owner, principal
+calendar.year: any signed-in caller: the school calendar is open to every member
+calendar.years: any signed-in caller: the school calendar is open to every member
+call.parent: owner, principal
+cash.enrollmentPayments: owner, principal, accounting, office-reader
+class.assignTeacher: owner, principal
+class.brief: owner, principal
+class.create: owner, principal
+class.delete: owner, principal
+class.removeTeacher: owner, principal
+class.roster: owner, principal; also a teacher of the class, and a caller whose own family has a student in it, who is handed no other child's contacts (the families come to roster.read alone); any other class is not found
+class.setSection: owner, principal
+class.setTeacherType: owner, principal
+class.year: owner, principal; also a caller without roster.read: only the classes they teach or their own family's students are in
+classroom.classLabels: owner, principal, teacher
+classroom.create: owner, principal
+classroom.linkClass: owner, principal
+classroom.links: owner, principal
+classroom.proposalMine: the signed-in person: their own proposal, for the person whose address is the one they signed in with
+classroom.provision: owner, principal
+classroom.provisionMine: a teacher this session year: the person whose address is the one the caller signed in with, exactly as written
+classroom.recordAccount: owner, principal
+classroom.rosterClasses: owner, principal, teacher
+classroom.teacherAddresses: owner, principal, teacher
+classroom.year: owner, principal, teacher
+dashboard.family: the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+dashboard.principal: owner, principal
+department.roster: owner, principal
+donation.deletePending: owner, principal, accounting
+donation.list: owner, principal, accounting, office-reader
+emailGroup.addresses: owner, principal
+enrollment.bookMoney: owner, principal
+enrollment.cancel: owner, principal
+enrollment.checkZelle: owner; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with, when the enrollment is that family's
+enrollment.family: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+enrollment.list: owner, principal
+enrollment.optOut: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+enrollment.remind: owner, principal
+enrollment.remindNotStarted: owner, principal
+enrollment.save: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+enrollment.undoOptOut: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+enrollmentPayment.delete: owner, principal
+enrollmentPayment.recordPaypal: owner, principal
+enrollmentPayment.recordZelle: owner, principal
+enrollmentPayment.setDate: owner, principal
+enrollmentPayment.setProcessingFee: owner, principal
+evaluation.approveLanguage: owner, principal
+evaluation.board: owner, principal
+evaluation.classForm: owner, principal; also a current teacher, for a class they teach
+evaluation.languageUpdates: owner, principal
+evaluation.mine: the caller's own family: the person whose address is the one they signed in with, and that person's family
+evaluation.return: owner, principal
+evaluation.save: owner, principal; also a current teacher, for a class they teach
+evaluation.status: owner, principal
+evaluation.submittedIds: owner, principal
+evaluation.target: owner, principal; also a current teacher of the evaluated class; and the evaluated student's family: the caller's person shares the student's family, matched by the address they signed in with
+event.create: owner, principal, coordinator
+event.delete: owner, principal, coordinator
+event.get: owner, principal, coordinator
+event.list: owner, principal, coordinator
+event.markCame: owner, principal, coordinator
+event.pickClasses: owner, principal, coordinator
+event.update: owner, principal, coordinator
+eventPayment.payable: the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+eventPayment.payableLists: owner, principal, coordinator
+eventPayment.recordZelle: and the caller's own family is the one paid for (no family: 422 code no_family)
+eventPayment.undoMatch: owner, principal, accounting
+family.addToTracker: owner, principal; also a parent (mother or father) of the family, matched by the address the caller signed in with: own-family scope, not a role
+family.assignClass: owner, principal
+family.changeLanguageClass: owner, principal
+family.create: owner, principal
+family.delete: owner
+family.dropoutStudent: owner, principal
+family.emailCheck: owner, principal; also any signed-in person; answered for roster.write or a parent (mother or father) of the family, matched by the address the caller signed in with: own-family scope, not a role
+family.forEdit: owner, principal; also the caller's own family
+family.get: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+family.invite: owner, principal
+family.inviteAll: owner, principal
+family.list: owner, principal; also a caller without roster.read: their own family only (their live person's family, matched by the address they signed in with)
+family.listByTrackerStatus: owner, principal; also a caller without roster.read: their own family only (their live person's family, matched by the address they signed in with)
+family.markPaidEnrollment: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+family.numbers: owner, principal, teacher
+family.reenrollStudent: owner, principal
+family.removeClass: owner, principal
+family.schoolYearRecipients: owner, principal; also google.write: the callers that write to a family in Google
+family.setTrackerStatus: owner, principal
+family.teachersWithoutAccount: owner, principal
+family.update: owner, principal; also a parent (mother or father) of the family, matched by the address the caller signed in with: own-family scope, not a role
+followUp.backfill: owner, principal
+followUp.setStatus: owner, principal; also anyone else: their own family (their live person's family, matched by the address they signed in with)
+followUp.year: owner, principal; also anyone else: their own family (their live person's family, matched by the address they signed in with)
+genealogy.addChild: owner, principal, genealogy-editor; also a person recorded in the tree, found by the address the caller signed in with: their own direct family (themselves, their spouses and their descendants)
+genealogy.addSpouse: owner, principal, genealogy-editor; also a person recorded in the tree, found by the address the caller signed in with: their own direct family (themselves, their spouses and their descendants)
+genealogy.createPerson: owner, principal, genealogy-editor
+genealogy.endRelationship: owner, principal, genealogy-editor; also a person recorded in the tree, found by the address the caller signed in with: their own direct family (themselves, their spouses and their descendants)
+genealogy.removeRelationship: owner, principal, genealogy-editor
+genealogy.tree: owner, principal, genealogy-editor; also a person recorded in the tree, found by the address the caller signed in with: their own direct family (themselves, their spouses and their descendants)
+genealogy.treeAt: owner, principal, genealogy-editor; also a person recorded in the tree, found by the address the caller signed in with: their own direct family (themselves, their spouses and their descendants)
+genealogy.updatePerson: owner, principal, genealogy-editor; also a person recorded in the tree, found by the address the caller signed in with: their own direct family (themselves, their spouses and their descendants)
+help.familyMine: the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+help.principal: owner, principal
+incomingPayment.ignore: owner, principal, accounting
+incomingPayment.matchDonation: owner, principal, accounting
+incomingPayment.matchEnrollment: owner, principal, accounting
+incomingPayment.matchEvent: owner, principal, accounting
+incomingPayment.moveToEvent: owner, principal, accounting
+incomingPayment.unapplied: owner, principal
+me.record: the signed-in person: their own record, found by the address they signed in with
+me.roles: the signed-in person: their own roles, found by the address they signed in with
+newsletter.mine: the signed-in person, for their own: found by the address they signed in with, never a parameter
+newsletter.scope: owner, principal, teacher; also the caller's own family, or the caller or one of their family's people: matched by the address they signed in with
+paypal.enrollmentCapture: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with, when the enrollment is that family's
+paypal.enrollmentOrder: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with, when the enrollment is that family's
+paypal.eventCapture: the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+paypal.eventOrder: the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+person.addChild: owner, principal; also roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves
+person.addSpouse: owner, principal; also roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves
+person.addressesHeld: owner, principal
+person.brief: owner, principal
+person.byAddress: owner, principal, teacher
+person.identities: owner, principal, teacher
+person.list: owner, principal; also a caller without roster.read: their own family and, a teacher, this school year's students of their classes
+person.names: owner, principal, teacher
+person.page: owner, principal; also a caller without roster.read: their own family and, a teacher, this school year's students of their classes; a person outside it is not found
+person.schoolYearRecipients: owner, principal; also google.write: the callers that write to a family in Google
+person.update: owner, principal; also roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves
+person.updateFamilyAddress: roster.write, or a parent (mother or father) of the person's family; for the address, one who may also read the family, or a parent with no family yet for themselves
+placement.assignFromStandby: owner, principal, teacher
+placement.moveToRecommended: owner, principal, teacher
+placement.standby: owner, principal, teacher
+placement.sync: owner, principal, teacher
+rehearsal.facts: owner, principal, coordinator
+rehearsal.families: owner, principal, coordinator
+rehearsal.markSent: owner, principal, coordinator
+rehearsal.setGoogleEvent: owner, principal, coordinator
+rehearsal.setWithdrawKeys: owner, principal, coordinator
+rehearsal.textReminder: owner, principal, coordinator
+role.directory: owner, principal
+role.list: owner, principal
+role.personHolding: owner, principal
+roster.export: owner, principal
+schedule.mine: the caller's own family: the person whose address is the one they signed in with, and that person's family
+seam.familyCard: the caller's own record: the person whose address is the one they signed in with
+seam.familyContext: the caller's own record: the person whose address is the one they signed in with; the principal's work only to a roster.write holder
+seam.teacherCard: the caller's own record: the person whose address is the one they signed in with
+session.mine: the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+student.list: owner, principal; also a caller without roster.read: their own family and, a teacher, this school year's students of their classes
+teacher.export: owner, principal
+teacher.session: owner, principal, teacher
+teacher.year: owner, principal
+text.decline: the signed-in person, for their own number: found by the address they signed in with, never a parameter
+text.family: owner, principal
+text.markRead: owner, principal
+text.send: owner, principal
+text.setMine: the signed-in person, for their own number: found by the address they signed in with, never a parameter
+text.unread: owner, principal
+tracker.statuses: owner, principal
+tracker.summary: owner, principal
+tracker.year: owner, principal
+universe.family: owner, principal; also the caller's own family: their live person's family in the tenant, matched by the address they signed in with
+universe.mine: only the caller's own family's card: their live person's family, by the address they signed in with
+universe.run: owner, principal, teacher
+universe.sessionClassrooms: owner, principal, teacher
+vacation.mine: a teacher this school year: their own row, found by the address they signed in with
+vacation.principal: owner, principal
+vacation.setFor: owner, principal
+vacation.setMine: a teacher this school year: their own row, found by the address they signed in with
+volunteer.addLine: owner, principal, coordinator
+volunteer.createRehearsal: owner, principal, coordinator
+volunteer.createTask: owner, principal, coordinator
+volunteer.deleteLine: owner, principal, coordinator
+volunteer.deleteTask: owner, principal, coordinator
+volunteer.doneAsAssigned: owner, principal, coordinator
+volunteer.list: owner, principal, coordinator
+volunteer.lists: owner, principal, coordinator
+volunteer.putOn: owner, principal, coordinator
+volunteer.updateTask: owner, principal, coordinator
+zelleReceipt.recordMovement: owner, principal, accounting
+zelleReceipt.unbooked: owner, principal, accounting

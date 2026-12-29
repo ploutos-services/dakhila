@@ -28,6 +28,15 @@ export async function newsletterScope(tenantId: string, ask: ScopeAsk): Promise<
   return null
 }
 
+/** The one family or person a list is asked for; a family wins. */
+export const scopeAsked = (query: Record<string, string>): ScopeAsk =>
+  ({ family: query.family ?? null, person: query.family ? null : (query.person ?? null) })
+
+export async function scopeExists(tenantId: string, ask: ScopeAsk): Promise<boolean> {
+  if (ask.family) return !!await getFamily(tenantId, ask.family)
+  return !!ask.person && !!await getPersonById(tenantId, ask.person)
+}
+
 /** Whether the viewer (by the address they signed in with) is the asked family, or the asked person or one of their
  *  family's people. */
 export async function ownsScope(tenantId: string, email: string | null, ask: ScopeAsk): Promise<boolean> {

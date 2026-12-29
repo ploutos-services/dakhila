@@ -55,7 +55,7 @@ export async function familyIdsWithStatus(tenantId: string, year: number, status
 export function familiesForList(tenantId: string, scope: RosterScope) {
   const where = scope === 'all'
     ? eq(rosterFamilies.tenantId, tenantId)
-    : and(eq(rosterFamilies.tenantId, tenantId), scope.familyId ? eq(rosterFamilies.id, scope.familyId) : isNull(rosterFamilies.id))
+    : and(eq(rosterFamilies.tenantId, tenantId), scope.family ? eq(rosterFamilies.id, scope.family) : isNull(rosterFamilies.id))
   return db
     .select({
       id: rosterFamilies.id,

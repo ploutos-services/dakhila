@@ -6,14 +6,14 @@ import { ports, type Posting } from '../ports'
 import type { RunResult } from './three-universes'
 
 // The filter and its day rule: newsletter-filter.ts (pure; the host's Classroom port reads it too).
-export { DAY, type NewsletterFilter } from './newsletter-filter'
+export { type NewsletterFilter } from './newsletter-filter'
 import type { NewsletterFilter } from './newsletter-filter'
 import { hostPage } from './host'
 import { isoDayIn } from './zoned'
 
 /** Every posting a principal has not deleted that the filter admits, newest first — the host's mirror of the
  *  classrooms' postings, through the Classroom port. */
-export async function listNewsletters(tenantId: string, f: NewsletterFilter, zone: string): Promise<Posting[]> {
+async function listNewsletters(tenantId: string, f: NewsletterFilter, zone: string): Promise<Posting[]> {
   return ports().classroom.postings(tenantId, f, zone)
 }
 
@@ -107,11 +107,15 @@ export type Attachment = {
   thumbnail?: string | null
 }
 
-/** The attachments as Google lists them, each with the title and address Google gave — nothing filled in. */
+/** One attachment as Google's announcements answer it; every part may be missing. */
+type Said = { title?: string; alternateLink?: string; url?: string; formUrl?: string; thumbnailUrl?: string }
+type Material = { driveFile?: { driveFile?: Said }; youtubeVideo?: Said; link?: Said; form?: Said }
+
+/** The attachments as Google lists them, each with the title and address Google gave — nothing filled in. @public a host calls it */
 export function attachmentsOf(materials: unknown): Attachment[] {
   if (!Array.isArray(materials)) return []
   const out: Attachment[] = []
-  for (const m of materials as Array<Record<string, any>>) {
+  for (const m of materials as Material[]) {
     if (m.driveFile) out.push({ kind: 'Drive', title: m.driveFile.driveFile?.title ?? null, url: m.driveFile.driveFile?.alternateLink ?? null })
     else if (m.youtubeVideo) out.push({ kind: 'YouTube', title: m.youtubeVideo.title ?? null, url: m.youtubeVideo.alternateLink ?? null, thumbnail: m.youtubeVideo.thumbnailUrl ?? null })
     else if (m.link) out.push({ kind: 'Link', title: m.link.title ?? null, url: m.link.url ?? null })
@@ -126,14 +130,14 @@ const WORK_TYPES: Record<string, string> = {
   MULTIPLE_CHOICE_QUESTION: 'Question',
 }
 
-/** How a posting's kind reads: Announcement, Material, or the coursework's own type as Google names it. */
+/** How a posting's kind reads: Announcement, Material, or the coursework's own type as Google names it. @public a host calls it */
 export function kindLabel(kind: string, workType: string | null): string {
   if (kind === 'announcement') return 'Announcement'
   if (kind === 'material') return 'Material'
   return (workType && WORK_TYPES[workType]) ?? workType ?? 'Coursework'
 }
 
-/** The grid's one-line title: the posting's title, else the first line of its text. */
+/** The grid's one-line title: the posting's title, else the first line of its text. @public a host calls it */
 export function headline(row: { title: string | null; text: string | null }): string {
   if (row.title?.trim()) return row.title.trim()
   const first = (row.text ?? '').split('\n').map(l => l.trim()).find(Boolean) ?? ''

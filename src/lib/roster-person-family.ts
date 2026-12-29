@@ -4,12 +4,12 @@
 import { and, eq, isNull } from 'drizzle-orm'
 import { db } from './db'
 import { persons, rosterFamilies } from '../tables'
-import { nextLegacyFamilyId, updatePerson } from './roster-families'
+import { nextLegacyFamilyId, updatePerson, type On } from './roster-families'
 import { birthId } from './registry-id'
 
 /** The live person's address, role and family within the tenant; null when there is none. */
-export async function personRoleAndFamily(tenantId: string, personId: string) {
-  const [person] = await db
+export async function personRoleAndFamily(tenantId: string, personId: string, on: On = db) {
+  const [person] = await on
     .select({ email: persons.email, role: persons.role, familyId: persons.familyId })
     .from(persons)
     .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId), isNull(persons.deletedAt)))
@@ -28,30 +28,29 @@ export async function callerRoleAndFamily(tenantId: string, email: string) {
 }
 
 /** A new family holding the person as mother or father (by role), with the person linked to it, under `editor`. */
-export async function createFamilyFor(tenantId: string, personId: string, role: string | null, editor: string | null): Promise<string> {
-  const legacyFamilyId = await nextLegacyFamilyId(tenantId)
-  const [fam] = await db.transaction(async tx => tx.insert(rosterFamilies).values({
-    id: await birthId(tx, 'family', tenantId),
-    tenantId,
-    legacyFamilyId,
-    motherId: role === 'mother' ? personId : null,
-    fatherId: role === 'father' ? personId : null,
-  }).returning({ id: rosterFamilies.id }))
-
-  await updatePerson(tenantId, personId, { familyId: fam.id }, editor)
-  return fam.id
+export async function createFamilyFor(tenantId: string, personId: string, role: string | null, editor: string | null, on: On = db): Promise<string> {
+  return on.transaction(async tx => {
+    const id = await birthId(tx, 'family', tenantId)
+    await tx.insert(rosterFamilies).values({
+      id, tenantId, legacyFamilyId: await nextLegacyFamilyId(tenantId, tx),
+      motherId: role === 'mother' ? personId : null,
+      fatherId: role === 'father' ? personId : null,
+    })
+    await updatePerson(tenantId, personId, { familyId: id }, editor, tx)
+    return id
+  })
 }
 
 /** The person's family, created (holding them by role) when they have none. */
-export async function ensureFamily(tenantId: string, personId: string, role: string | null, editor: string | null): Promise<string> {
-  const p = await personRoleAndFamily(tenantId, personId)
+export async function ensureFamily(tenantId: string, personId: string, role: string | null, editor: string | null, on: On = db): Promise<string> {
+  const p = await personRoleAndFamily(tenantId, personId, on)
   if (p?.familyId) return p.familyId
-  return createFamilyFor(tenantId, personId, role, editor)
+  return createFamilyFor(tenantId, personId, role, editor, on)
 }
 
 /** A new person in the family — a registry id first, then the row — answering the new id. */
-export async function addFamilyPerson(tenantId: string, familyId: string, fields: Omit<typeof persons.$inferInsert, 'id' | 'tenantId' | 'familyId'>): Promise<string> {
-  return db.transaction(async tx => {
+export async function addFamilyPerson(tenantId: string, familyId: string, fields: Omit<typeof persons.$inferInsert, 'id' | 'tenantId' | 'familyId'>, on: On = db): Promise<string> {
+  return on.transaction(async tx => {
     const id = await birthId(tx, 'person', tenantId)
     await tx.insert(persons).values({ id, tenantId, familyId, ...fields })
     return id

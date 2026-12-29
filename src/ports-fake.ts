@@ -41,7 +41,6 @@ export const FAKE_RULES: SchoolRules = {
       familyMaySet: [22, 23],
     },
     autoReplyDays: 7,
-    intakeClaimDays: 14,
     evaluationMonths: [11, 12],
     teacherAddresses: ['{last}.{first}', '{first}-{last}'],
     legacyIdColumn: 'Old number',
@@ -87,6 +86,7 @@ const refuse = (what: string) => () => { throw new Error(`the test reached the $
 export function fakePorts(over: Partial<Ports> = {}): Ports {
   return {
     pool: {} as Ports['pool'],
+    asTenant: (_id, work) => work(),
     listen: { get port(): number { return refuse('listen')() } },
     identity: {
       issuer: 'https://door.example.test/realms/sample', callerClient: 'host', hostApplication: 'host',

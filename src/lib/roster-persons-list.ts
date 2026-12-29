@@ -1,5 +1,6 @@
 // THE PERSONS LIST'S READ: one page of the roster's people with the count of each role
 // under the same search.
+import { containing } from './like'
 import { and, asc, eq, ilike, isNull, or, sql } from 'drizzle-orm'
 import { db } from './db'
 import { persons, rosterFamilies } from '../tables'
@@ -25,9 +26,9 @@ export async function personsPage(
   const trimmed = opts.q.trim()
   const searchClause = trimmed
     ? and(baseClause, or(
-        ilike(persons.firstName, `%${trimmed}%`),
-        ilike(persons.lastName, `%${trimmed}%`),
-        ilike(persons.email, `%${trimmed}%`),
+        ilike(persons.firstName, containing(trimmed)),
+        ilike(persons.lastName, containing(trimmed)),
+        ilike(persons.email, containing(trimmed)),
       ))
     : baseClause
   const fullClause = opts.role ? and(searchClause, sql`${persons.role} = ${opts.role}`) : searchClause

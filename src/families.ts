@@ -3,13 +3,14 @@
 import { and, eq } from 'drizzle-orm'
 import { rosterFamilies } from './tables'
 import type { Store } from './store'
+import { permissionOrFamily } from './reach'
 import type { Route } from './routes'
-import { mayOrOwn, notFound, ok, OWN_FAMILY, S } from './op'
+import { notFound, ok, OWN_FAMILY, S } from './op'
 
 export type FamilyParents = { id: string; motherId: string | null; fatherId: string | null }
 
 /** The family, when it is the tenant's; null otherwise. */
-export async function familyGet(store: Store, tenantId: string, familyId: string): Promise<FamilyParents | null> {
+async function familyGet(store: Store, tenantId: string, familyId: string): Promise<FamilyParents | null> {
   const [family] = await store
     .select({ id: rosterFamilies.id, motherId: rosterFamilies.motherId, fatherId: rosterFamilies.fatherId })
     .from(rosterFamilies)
@@ -26,7 +27,7 @@ export const FAMILY_ROUTES: Route[] = [
     summary: "A family's id and its two parent links.",
     permission: 'roster.read',
     alsoAllowed: OWN_FAMILY,
-    allowed: c => mayOrOwn(c, 'roster.read', c.params.id),
+    reach: permissionOrFamily('roster.read', c => c.params.id),
     response: { ...S.obj({ id: S.uuid, motherId: S.nullable(S.uuid), fatherId: S.nullable(S.uuid) }), additionalProperties: false },
     handle: async c => {
       const family = await familyGet(c.store, c.tenant.id, c.params.id)

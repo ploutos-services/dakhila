@@ -9,7 +9,8 @@
  * moment it is used.
  */
 import { platformEmail } from './email-template'
-import { filled } from './school-words'
+import { html, joined } from './html-escape'
+import { filledHtml } from './school-words'
 
 // The host's public, no-login teacher-account help page — how to use the account on a device — lives in whichever
 // environment sent the mail: callers pass teacherAccountHelpUrl(tenant).
@@ -59,23 +60,23 @@ export type TeacherAccountEmailInput = {
 export function teacherAccountEmail(input: TeacherAccountEmailInput) {
   const { firstName, schoolYear, classes, schoolAddress, schoolName, temporaryPassword } = input
   const passwordLine = typeof temporaryPassword === 'string'
-    ? `Temporary password: <strong style="font-family:monospace;font-size:15px;">${temporaryPassword}</strong>`
-    : `<strong style="color:#b91c1c;">The account was not made: ${temporaryPassword.notMade}</strong>`
+    ? html`Temporary password: <strong style="font-family:monospace;font-size:15px;">${temporaryPassword}</strong>`
+    : html`<strong style="color:#b91c1c;">The account was not made: ${temporaryPassword.notMade}</strong>`
   const helpUrl = input.helpUrl
   const rosterHost = new URL(input.rosterUrl).host
 
   const taught = classes.length === 1
-    ? `<strong>${classes[0]}</strong>`
-    : classes.slice(0, -1).map(c => `<strong>${c}</strong>`).join(', ') + ` and <strong>${classes.at(-1)}</strong>`
+    ? html`<strong>${classes[0]}</strong>`
+    : html`${joined(classes.slice(0, -1).map(c => html`<strong>${c}</strong>`), html`, `)} and <strong>${classes.at(-1)}</strong>`
 
   const p = 'margin:0 0 16px;font-size:16px;line-height:1.6;color:#1f2937;'
   const colour = input.colour
   const h = `margin:28px 0 12px;font-size:15px;font-weight:bold;color:${colour};letter-spacing:.02em;`
 
-  const body = `
+  const body = html`
     <p style="${p}">Dear ${firstName},</p>
 
-    <p style="${p}">${filled(input.thanks, { classes: taught, school: schoolName, year: schoolYear })}</p>
+    <p style="${p}">${filledHtml(input.thanks, { classes: taught, school: schoolName, year: schoolYear })}</p>
 
     <p style="${p}">${input.housekeeping}</p>
 
@@ -84,7 +85,7 @@ export function teacherAccountEmail(input: TeacherAccountEmailInput) {
     <p style="${p}">${input.addressRule} ${input.ruleNote} ${input.whyAddress}</p>
 
     <p style="${p}">So we have created one for you. It exists so that Classroom and Meet
-    work properly. ${filled(input.signInRule, { roster: rosterHost })} Google itself is the one exception: if you ever need
+    work properly. ${filledHtml(input.signInRule, { roster: rosterHost })} Google itself is the one exception: if you ever need
     to reset your password, or confirm it is really you, the code goes to that mailbox
     — so it is worth knowing how to open it.</p>
 
@@ -114,11 +115,11 @@ export function teacherAccountEmail(input: TeacherAccountEmailInput) {
 
     <p style="${p}"><a href="${helpUrl}" style="color:${colour};font-weight:bold;">${helpUrl}</a></p>
 
-    <p style="${p}">${filled(input.remember, { domain: input.domain, school: schoolName })}</p>
+    <p style="${p}">${filledHtml(input.remember, { domain: input.domain, school: schoolName })}</p>
 
     <h3 style="${h}">If anything here does not work</h3>
 
-    <p style="${p}">${input.replyAsk} ${filled(input.repliesReadBy, { school: schoolName })}</p>
+    <p style="${p}">${input.replyAsk} ${filledHtml(input.repliesReadBy, { school: schoolName })}</p>
 
     <p style="${p}">${input.closing}</p>
   `

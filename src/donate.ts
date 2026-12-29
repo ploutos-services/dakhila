@@ -3,6 +3,7 @@
 // role is added anywhere. A notice is verified by the provider's own call, made here with its raw body and
 // transmission headers forwarded unchanged.
 import type { IncomingHttpHeaders } from 'node:http'
+import { nobody } from './reach'
 import type { Answer, Route } from './routes'
 import { field, S } from './op'
 import { startDonation, donationOrder, captureDonation, type DoorAnswer } from './lib/paypal-doors'
@@ -12,7 +13,7 @@ import { noticeFrom, receiveNotice } from './lib/paypal-notices'
 const T = '/v1/tenants/{slug}'
 const door = (a: DoorAnswer): Answer => ({ status: a.status, body: a.body })
 const doorBody = { type: 'object', description: "the route's own answer: its fields on 200, `{ error }` otherwise" }
-const publicDoor = { permission: null, publicDoor: true as const, allowed: async () => false }
+const publicDoor = { permission: null, publicDoor: true as const, reach: nobody }
 
 function noticeHeaders(h: IncomingHttpHeaders): NoticeHeaders | null {
   const one = (name: string) => { const v = h[name]; return (Array.isArray(v) ? v[0] : v)?.trim() || null }

@@ -8,7 +8,7 @@ import {
   rosterEvalTemplates, rosterTeacherCommentCodes, rosterTeachers,
   persons, rosterFamilies,
 } from '../tables'
-import { eq, and, inArray, isNull, or } from 'drizzle-orm'
+import { eq, and, inArray, isNull } from 'drizzle-orm'
 import { schoolYearLabel } from './enrollment'
 import { ports } from '../ports'
 import { courseRules } from './rules-context'
@@ -214,6 +214,13 @@ export async function evaluationFamilyMayView(tenantId: string, evalId: string, 
     .limit(1)
 
   return !!userPerson?.familyId && userPerson.familyId === studentPerson?.familyId
+}
+
+/** The class an evaluation was written in; null when the tenant has no such evaluation. */
+export async function evaluationClass(tenantId: string, evalId: string): Promise<string | null> {
+  const [ev] = await db.select({ classId: rosterEvaluations.classId }).from(rosterEvaluations)
+    .where(and(eq(rosterEvaluations.id, evalId), eq(rosterEvaluations.tenantId, tenantId))).limit(1)
+  return ev?.classId ?? null
 }
 
 /** An evaluation's language-approval time and internal notes; null when the tenant has no such evaluation. */

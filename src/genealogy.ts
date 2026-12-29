@@ -3,8 +3,8 @@
 // address the caller signed in with), who changes only their direct family. The checks run in a fixed order, so a
 // refusal always carries the same words.
 import { GENDERS, RELATIONSHIP_STATUSES } from './value-lists'
-import { may } from './access'
-import type { PersonCall, Route } from './routes'
+import { asks, treeRows } from './reach'
+import type { Call, PersonCall, Route } from './routes'
 import { field, ok, refused, S } from './op'
 import {
   getPersonByEmail, getPersonsByTenant, getAllRelationshipsByTenant, getDirectFamily, getPersonById,
@@ -19,16 +19,9 @@ const IN_TREE = "a person recorded in the tree, found by the address the caller 
 /** The caller's own person in the tree, or null. */
 const selfOf = (c: PersonCall) => getPersonByEmail(c.tenant.id, c.caller.email)
 
-/** A writer, or a person in the tree: who may reach any genealogy operation. */
-const writerOrInTree = async (c: PersonCall) => may(c.caller, WRITE) || !!(await selfOf(c))
-
-/** For a caller who is not a writer: whether at least one of `ids` is in their direct family. A relationship is asked by its two people, and a descendant's spouse is not in the direct family. */
-async function inOwnFamily(c: PersonCall, ...ids: string[]): Promise<boolean> {
-  const self = await selfOf(c)
-  if (!self) return false
-  const family = await getDirectFamily(c.tenant.id, self.id)
-  return ids.some(id => family.has(id))
-}
+/** Whether the caller reaches at least one of `ids`: a writer everyone, anyone else their direct family. A relationship
+ *  is asked by its two people, and a descendant's spouse is not in the direct family. */
+const reachesOne = ({ reach }: Call, ...ids: string[]): boolean => reach === 'all' || ids.some(id => reach.tree.has(id))
 
 /** The person form's fields, as sent. */
 function personFields(b: unknown): GenealogyPersonFields {
@@ -67,12 +60,12 @@ async function tree(c: PersonCall) {
   const self = await selfOf(c)
   const [persons, relationships, family] = await Promise.all([
     getPersonsByTenant(c.tenant.id), getAllRelationshipsByTenant(c.tenant.id),
-    self ? getDirectFamily(c.tenant.id, self.id) : Promise.resolve(new Set<string>()),
+    c.reach !== 'all' ? c.reach.tree : self ? getDirectFamily(c.tenant.id, self.id) : new Set<string>(),
   ])
   const person = c.params.person ?? null
   return ok({
     persons, relationships, self, directFamily: [...family],
-    may: { write: may(c.caller, WRITE), tenantWrite: may(c.caller, 'tenant.write') },
+    may: { write: c.reach === 'all', tenantWrite: c.holds('tenant.write') },
     selected: person ? { person: await getPersonById(c.tenant.id, person), relationships: await getRelationshipsByPerson(c.tenant.id, person) } : null,
   })
 }
@@ -82,7 +75,7 @@ export const GENEALOGY_ROUTES: Route[] = [
     method: 'GET', path: `${T}/tree`, operationId: 'genealogy.tree',
     summary: "The tree: every live person and every relationship, the caller's own person and direct family, and what the caller may change.",
     permission: WRITE, alsoAllowed: IN_TREE,
-    allowed: writerOrInTree,
+    reach: treeRows, alsoAsks: ['tenant.write'],
     response: TREE,
     handle: c => tree(c as PersonCall),
   },
@@ -90,15 +83,14 @@ export const GENEALOGY_ROUTES: Route[] = [
     method: 'GET', path: `${T}/tree/persons/{person}`, operationId: 'genealogy.treeAt',
     summary: 'The tree as genealogy.tree answers it, and the person of the path with their relationships.',
     permission: WRITE, alsoAllowed: IN_TREE,
-    allowed: writerOrInTree,
+    reach: treeRows, alsoAsks: ['tenant.write'],
     response: TREE,
     handle: c => tree(c as PersonCall),
   },
   {
     method: 'POST', path: `${T}/persons`, operationId: 'genealogy.createPerson',
     summary: 'A root person: no parent, the first of a new line.',
-    permission: WRITE,
-    allowed: async c => may(c.caller, WRITE),
+    ...asks(WRITE),
     request: PERSON_FIELDS,
     response: created,
     handle: async c => {
@@ -111,12 +103,11 @@ export const GENEALOGY_ROUTES: Route[] = [
     method: 'POST', path: `${T}/persons/{id}/children`, operationId: 'genealogy.addChild',
     summary: 'A child of a bloodline person, made and related to them.',
     permission: WRITE, alsoAllowed: IN_TREE,
-    allowed: writerOrInTree,
+    reach: treeRows,
     request: PERSON_FIELDS,
     response: created,
     handle: async c => {
-      const pc = c as PersonCall
-      if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, c.params.id))) return refused('Forbidden.')
+      if (!reachesOne(c, c.params.id)) return refused('Forbidden.')
       if (!(await getPersonById(c.tenant.id, c.params.id))) return refused('Person not found.')
       if (await isMarriedIn(c.tenant.id, c.params.id)) return refused('A child can only be added to a bloodline member.')
       const fields = personFields(c.body)
@@ -130,12 +121,11 @@ export const GENEALOGY_ROUTES: Route[] = [
     method: 'POST', path: `${T}/persons/{id}/spouses`, operationId: 'genealogy.addSpouse',
     summary: 'A spouse of a person, made and related to them.',
     permission: WRITE, alsoAllowed: IN_TREE,
-    allowed: writerOrInTree,
+    reach: treeRows,
     request: PERSON_FIELDS,
     response: created,
     handle: async c => {
-      const pc = c as PersonCall
-      if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, c.params.id))) return refused('Forbidden.')
+      if (!reachesOne(c, c.params.id)) return refused('Forbidden.')
       const fields = personFields(c.body)
       if (!fields.firstName) return refused('Name is required.')
       if (!(await getPersonById(c.tenant.id, c.params.id))) return refused('Person not found.')
@@ -148,12 +138,11 @@ export const GENEALOGY_ROUTES: Route[] = [
     method: 'PUT', path: `${T}/persons/{id}`, operationId: 'genealogy.updatePerson',
     summary: "A person's fields, written as the form gives them.",
     permission: WRITE, alsoAllowed: IN_TREE,
-    allowed: writerOrInTree,
+    reach: treeRows,
     request: PERSON_FIELDS,
     response: S.done,
     handle: async c => {
-      const pc = c as PersonCall
-      if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, c.params.id))) return refused('Forbidden.')
+      if (!reachesOne(c, c.params.id)) return refused('Forbidden.')
       const fields = personFields(c.body)
       if (!fields.firstName) return refused('Name is required.')
       if (!(await getPersonById(c.tenant.id, c.params.id))) return refused('Person not found.')
@@ -165,14 +154,13 @@ export const GENEALOGY_ROUTES: Route[] = [
     method: 'POST', path: `${T}/relationships/{id}/end`, operationId: 'genealogy.endRelationship',
     summary: 'A spouse relationship ended: divorced, separated or widowed, with the year.',
     permission: WRITE, alsoAllowed: IN_TREE,
-    allowed: writerOrInTree,
+    reach: treeRows,
     request: S.obj({ status: S.str, endYear: S.nullable(S.num) }),
     response: S.done,
     handle: async c => {
-      const pc = c as PersonCall
       const rel = await relationshipPeople(c.tenant.id, c.params.id)
       if (!rel) return refused('Relationship not found.')
-      if (!may(pc.caller, WRITE) && !(await inOwnFamily(pc, rel.personAId, rel.personBId))) return refused('Forbidden.')
+      if (!reachesOne(c, rel.personAId, rel.personBId)) return refused('Forbidden.')
       const status = RELATIONSHIP_STATUSES.find(s => s !== 'active' && s === field.str(c.body, 'status'))
       if (!status) return refused('Invalid status.')
       await endRelationshipRow(c.tenant.id, c.params.id, status, field.numOrNull(c.body, 'endYear'))
@@ -182,8 +170,7 @@ export const GENEALOGY_ROUTES: Route[] = [
   {
     method: 'DELETE', path: `${T}/relationships/{id}`, operationId: 'genealogy.removeRelationship',
     summary: 'A relationship removed.',
-    permission: WRITE,
-    allowed: async c => may(c.caller, WRITE),
+    ...asks(WRITE),
     response: S.done,
     handle: async c => { await deleteRelationship(c.tenant.id, c.params.id); return ok({ success: true }) },
   },

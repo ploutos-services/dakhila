@@ -30,12 +30,12 @@ describe('reaches', () => {
     expect(reaches('all', other)).toBe(true)
   })
   it('a narrowed scope reaches the own family and a teacher\'s students, nobody else', () => {
-    const scope = { familyId: 'f1', studentIds: ['p2'] }
+    const scope = { family: 'f1', students: ['p2'] }
     expect(reaches(scope, mine)).toBe(true)
     expect(reaches(scope, student)).toBe(true)
     expect(reaches(scope, other)).toBe(false)
   })
   it('a caller with no family and no class reaches nobody, not the people with no family', () => {
-    expect(reaches({ familyId: null, studentIds: [] }, { id: 'p9', familyId: null })).toBe(false)
+    expect(reaches({ family: null, students: [] }, { id: 'p9', familyId: null })).toBe(false)
   })
 })

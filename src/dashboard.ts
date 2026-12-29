@@ -1,7 +1,7 @@
 // THE DASHBOARD READS: a family's record, children, members and parents' texting states with the viewer's own name and
 // addresses (lib/dashboard-family.ts), and the principal's counts (lib/dashboard.ts principalCounts). Who may:
 // roster.read or the caller's own family; roster.write for the principal's counts.
-import { may, ownFamilyOf } from './access'
+import { asks, dashboardFamilyReach } from './reach'
 import type { PersonCall, Route } from './routes'
 import { ok, S } from './op'
 import { dashboardFamily } from './lib/dashboard-family'
@@ -15,9 +15,9 @@ export const DASHBOARD_ROUTES: Route[] = [
   {
     method: 'GET', path: `${T}/family`, operationId: 'dashboard.family',
     summary: "A dashboard's family reads for `family` (absent: none): its record (with the activity log for roster.write), children, members' ids, parents with each number's texting state, whether a child has a submitted evaluation this academic year, and its members' volunteering work and events; with `me=1` the caller's own name and addresses and the classes they learn and teach this academic year; and the next school days.",
-    permission: 'roster.read', alsoAllowed: "the caller's own family: their live person's family in the tenant, matched by the address they signed in with",
+    permission: 'roster.read', alsoAsks: ['roster.write'], alsoAllowed: "the caller's own family: their live person's family in the tenant, matched by the address they signed in with",
     query: { family: S.str, me: S.str },
-    allowed: async c => !c.query.family || may(c.caller, 'roster.read') || (await ownFamilyOf(c.store, c.caller)) === c.query.family,
+    reach: dashboardFamilyReach,
     response: S.obj({
       record: S.nullable(S.row('the family record (src/lib/roster-family-record.ts FamilyRecord), with kids (each child oldest first: id, age, grade, eligible), grownOutCount, historyPersonIds (the history\'s people in order) and evalTotalByRoom (a teacher\'s classroom\'s enrolled total, keyed personId|classroomCourseId); each year\'s classes language first')),
       familyKids: S.list(S.row('a child: id, firstName, role, firstGradeYear')), memberIds: S.list(S.str),
@@ -34,14 +34,13 @@ export const DASHBOARD_ROUTES: Route[] = [
       const pc = c as PersonCall
       const family = c.query.family && UUID.test(c.query.family) ? c.query.family : null
       const me = c.query.me === '1' ? await dashboardPersonId(c.tenant.id, pc.caller.email) : null
-      return ok(await dashboardFamily(c.tenant.id, family, me, may(pc.caller, 'roster.write')))
+      return ok(await dashboardFamily(c.tenant.id, family, me, c.holds('roster.write')))
     },
   },
   {
     method: 'GET', path: `${T}/principal`, operationId: 'dashboard.principal',
     summary: "The principal's counts for this enrollment and academic year: tracker states, classes and their teachers, standby seats, recommendations awaiting approval, evaluations.",
-    permission: 'roster.write',
-    allowed: async c => may(c.caller, 'roster.write'),
+    ...asks('roster.write'),
     response: S.row("the principal's counts (src/lib/dashboard.ts principalCounts)"),
     handle: async c => ok(await principalCounts(c.tenant.id, await enrollmentYearOf(c.tenant.id), await academicYearOf(c.tenant.id))),
   },

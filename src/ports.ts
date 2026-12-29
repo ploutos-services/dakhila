@@ -1,6 +1,7 @@
 // THE PORTS: what the roster needs from the application that runs it (the host), declared here and filled by the host
 // when it starts the server (index.ts `start`). The roster reads no environment variable and names no host: every
 // value and service below is the host's, handed in. A test hands in fakes (`usePorts`).
+import type { Html } from './lib/html-escape'
 import type { Pool } from 'pg'
 import type { GoogleAuth, GoogleAuthOptions, JWT, JWTOptions } from 'google-auth-library'
 import type { NewsletterFilter } from './lib/newsletter-filter'
@@ -130,8 +131,8 @@ export type MailMessage = {
   /** Plain text; sent as the text part when there is no HTML. */
   body: string
   /** Full HTML, or a fragment the host wraps in the tenant's template — one or the other. */
-  htmlBody?: string
-  contentFragment?: string
+  htmlBody?: Html
+  contentFragment?: Html
   templateOpts?: { tagline?: string; contactEmail?: string; footerNote?: string; referenceId?: string; familyRef?: FamilyRef }
   replyTo?: string
   cidLogo?: { url: string; contentId: string }
@@ -151,7 +152,7 @@ export type PageOptions = {
  *  host's one template, wrapped around a body for a page the roster shows or sends whole. */
 export type Mail = {
   send(tenantId: string, message: MailMessage, actor: Actor): Promise<string>
-  page(body: string, opts?: PageOptions): { html: string; cidLogo?: { url: string; contentId: string } }
+  page(body: Html, opts?: PageOptions): { html: Html; cidLogo?: { url: string; contentId: string } }
 }
 
 /** An item of the host's secret store as a prefix read answers it. */
@@ -327,8 +328,6 @@ export type SchoolRules = {
     }
     /** At most one automatic reply to a number in this many days. */
     autoReplyDays: number
-    /** A sign-in may claim a person created in the last this many days by name. */
-    intakeClaimDays: number
     /** The months evaluations are written and reviewed. */
     evaluationMonths: number[]
     /** A teacher's school address, tried in order: the local part, `{first}`, `{last}` and `{l}` (the last name's
@@ -564,8 +563,8 @@ export type HostRecords = {
   pickedRoles(userId: string, tenantId: string): Promise<string[] | null>
   /** Remove the registry ids of records just removed, through `tx`; within `tenantId` when one is named. */
   dropIds(tx: Remover, ids: string[], tenantId?: string): Promise<void>
-  /** Keep a record's changed fields — field → [old, new] — under the user who changed them. */
-  logChanges(recordId: string, changedBy: string | null, changes: Record<string, [unknown, unknown]>): Promise<void>
+  /** Keep a record's changed fields — field → [old, new] — under the user who changed them, through `tx`. */
+  logChanges(tx: Inserter, recordId: string, changedBy: string | null, changes: Record<string, [unknown, unknown]>): Promise<void>
   /** A record's field history, newest first. */
   changes(recordId: string, limit: number): Promise<RecordChange[]>
   /** The host's users with these ids: name and sign-in address. */
@@ -604,6 +603,9 @@ export type Ledger = {
 export type Ports = {
   /** The database pool the roster's tables live in, under the roster's own login. */
   pool: Pool
+  /** Do `work` with the store asked for this tenant's rows and no other's. The API calls it once a request, before the
+   *  first row of the tenant is read. */
+  asTenant<T>(tenantId: string, work: () => Promise<T>): Promise<T>
   listen: Listen
   identity: Identity
   phone: Phone

@@ -21,7 +21,7 @@ import type { FamilyGrid, GridColumn, GridMember } from './family-grid'
 /** The roster facts the table reads beside the card: the session's first school day and each class's department. */
 export type FamilyFacts ={ schoolStart: string | null; departments: Record<string, string | null> }
 
-export function familyNameOf(card: FamilyCard): string {
+function familyNameOf(card: FamilyCard): string {
   const lastNames = [...new Set(card.parents.map(p => p.lastName).filter(Boolean))]
   return lastNames.length > 0 ? `${lastNames.join(' / ')} family` : card.familyId
 }
@@ -39,6 +39,7 @@ export function cardClassIds(card: FamilyCard): string[] {
     .flatMap(f => (f.kind === 'class' ? [f.classId] : []))))]
 }
 
+/** @public a host calls it */
 export async function gridFromCard(tenant: Tenant, card: FamilyCard, facts: FamilyFacts): Promise<FamilyGrid> {
   // The year and its first school day come from the roster calendar (the one source), today from the
   // tenant's own clock.
@@ -146,7 +147,7 @@ export async function gridFromCard(tenant: Tenant, card: FamilyCard, facts: Fami
   }
 }
 
-/** The grid as an email carries it: with the roster's address for the sign-in line. */
+/** The grid as an email carries it: with the roster's address for the sign-in line. @public a host calls it */
 export async function emailGridFromCard(tenant: Tenant, card: FamilyCard, facts: FamilyFacts): Promise<FamilyGrid> {
   return { ...await gridFromCard(tenant, card, facts), rosterUrl: await rosterPublicUrl(tenant) }
 }

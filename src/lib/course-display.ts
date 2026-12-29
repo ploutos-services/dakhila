@@ -9,7 +9,7 @@ import { courseLabels, type CourseLinks } from './course-labels'
 
 export type { CourseLinks } from './course-labels'
 // The row labels live in row-labels.ts, store-free; re-exported for this file's importers.
-export { classLabel, personLabel } from './row-labels'
+
 
 // WHEN THE CLASS MEETS, beside where it meets: the times belong on the ROW, so a caller tells
 // a parent where and when from one list. A Google course can

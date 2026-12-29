@@ -1,6 +1,6 @@
 // PLACEMENT: the two standby moves (lib/placement-moves.ts), asked placement.write; and its two reads, the standby
 // board and the placement-sync comparison (lib/roster-standby.ts, enrollment-placement-sync.ts), asked placement.read.
-import { may } from './access'
+import { asks } from './reach'
 import type { PersonCall, Route } from './routes'
 import { badRequest, field, ok, refused, result, S } from './op'
 
@@ -25,10 +25,9 @@ export const PLACEMENT_ROUTES: Route[] = [
   {
     method: 'GET', path: `${P}/standby/{year}`, operationId: 'placement.standby',
     summary: "The standby board for a placement year: whether the caller may place; to a caller who may not, the departments they teach in `classYear` and only those departments' standby students; to a placer, the year's language courses and the students placed against their evaluation of `evalYear`.",
-    permission: 'placement.read',
+    ...asks('placement.read'), alsoAsks: ['placement.write'],
     textParams: ['year'],
     query: { classYear: S.str, evalYear: S.str },
-    allowed: async c => may(c.caller, 'placement.read'),
     response: S.obj({
       canPlace: S.bool, departments: S.nullable(S.list(S.str)),
       languageCourses: S.list(S.row('a language course of the year (src/lib/roster-standby.ts languageCoursesOfYear)')),
@@ -41,7 +40,7 @@ export const PLACEMENT_ROUTES: Route[] = [
       const year = yearOf(c.params.year), classYear = yearOf(c.query.classYear ?? ''), evalYear = yearOf(c.query.evalYear ?? '')
       if (year === null || classYear === null || evalYear === null) return badRequest('year, classYear and evalYear must be numbers')
       const caller = (c as PersonCall).caller
-      const canPlace = may(caller, 'placement.write')
+      const canPlace = c.holds('placement.write')
       const departments = canPlace ? null : await departmentsTaughtBy(c.tenant.id, caller.email, classYear)
       if (departments !== null && departments.length === 0) {
         return ok({ canPlace, departments, languageCourses: [], standby: [], mismatches: [], standbyByDepartment: [], mismatchesByDepartment: [] })
@@ -69,9 +68,8 @@ export const PLACEMENT_ROUTES: Route[] = [
   {
     method: 'GET', path: `${P}/sync/{year}`, operationId: 'placement.sync',
     summary: "The year's enrollments compared with the roster's placements: the families whose enrolled students' language placements are out of step (src/lib/enrollment-placement-sync.ts PlacementSyncResult).",
-    permission: 'placement.read',
+    ...asks('placement.read'),
     textParams: ['year'],
-    allowed: async c => may(c.caller, 'placement.read'),
     response: S.row('the comparison (src/lib/enrollment-placement-sync.ts PlacementSyncResult)'),
     handle: async c => {
       const year = yearOf(c.params.year)
@@ -82,8 +80,7 @@ export const PLACEMENT_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/recommended`, operationId: 'placement.moveToRecommended',
     summary: "A student moved out of their next-year language class into the recommended course's class, made when the year has none.",
-    permission: 'placement.write',
-    allowed: async c => may(c.caller, 'placement.write'),
+    ...asks('placement.write'),
     textParams: ['id'],
     request: S.obj({ courseId: S.uuid, year: S.num }),
     response: S.obj({}),
@@ -95,8 +92,7 @@ export const PLACEMENT_ROUTES: Route[] = [
   {
     method: 'POST', path: `${T}/from-standby`, operationId: 'placement.assignFromStandby',
     summary: "A student moved out of their standby enrollment into the chosen course's class of the year.",
-    permission: 'placement.write',
-    allowed: async c => may(c.caller, 'placement.write'),
+    ...asks('placement.write'),
     textParams: ['id'],
     request: S.obj({ courseId: S.uuid, year: S.num }),
     response: S.obj({}),

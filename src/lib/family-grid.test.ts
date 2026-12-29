@@ -13,9 +13,9 @@ const grid = (c: GridCell): FamilyGrid => ({
 
 describe('the family grid escapes what goes inside attributes', () => {
   it('escapes quotes in titles and links', () => {
-    const html = familyGridHtml(grid(cell({
+    const html = String(familyGridHtml(grid(cell({
       className: `K" onmouseover="alert(1)`, classroomUrl: `https://c.example/x" onclick="y`, meetUrl: `https://m.example/'z`,
-    })))
+    }))))
     expect(html).not.toMatch(/" on(mouseover|click)="/)
     expect(html).toContain('&quot;')
     expect(html).not.toContain(`'z`)

@@ -1,13 +1,14 @@
 // A RECORD'S FIELD HISTORY, KEPT AND READ BY THE HOST (ports.ts `records.logChanges`, `records.changes`): each changed
 // field with its old and new value, under the user who changed it.
-import { ports, type RecordChange } from '../ports'
+import { ports, type Inserter, type RecordChange } from '../ports'
 
 export type { RecordChange } from '../ports'
 
-/** Keep the changed fields — field → [old, new] — of a record. Nothing is kept when nothing changed. */
-export async function logChanges(recordId: string, changedBy: string | null, changes: Record<string, [unknown, unknown]>): Promise<void> {
+/** Keep the changed fields — field → [old, new] — of a record, in the transaction that changed it: both land or neither.
+ *  Nothing is kept when nothing changed. */
+export async function logChanges(tx: Inserter, recordId: string, changedBy: string | null, changes: Record<string, [unknown, unknown]>): Promise<void> {
   if (Object.keys(changes).length === 0) return
-  return ports().records.logChanges(recordId, changedBy, changes)
+  return ports().records.logChanges(tx, recordId, changedBy, changes)
 }
 
 /** A record's field history, newest first. */

@@ -34,6 +34,9 @@ export function money(c: MoneyRules, amount: number): string {
 }
 
 /** An amount in the school's currency, always with cents. */
+/** Whether an amount has at most two decimal places, compared as an amount: 19.99 * 100 is not a whole number in binary. */
+export const isWholeCents = (amount: number): boolean => Math.round(amount * 100) / 100 === amount
+
 export function moneyCents(c: MoneyRules, amount: number): string {
   return moneyIn(c, amount)
 }

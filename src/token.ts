@@ -9,7 +9,7 @@ import { ports } from './ports'
 
 /** The service's own name: the audience a token must be addressed to. The one client whose exchanged tokens it takes
  *  is the host's: ports.ts `identity.callerClient`. */
-export const AUDIENCE = 'roster'
+const AUDIENCE = 'roster'
 
 export type Verified = { email: string; roles: string[]; givenRoles: string[] }
 export type Refusal = { refused: string }

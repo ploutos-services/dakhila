@@ -1,7 +1,8 @@
 // THE FAMILY ACTS, run by the roster API: each takes the tenant and the form's fields as the door read them, and
 // answers its own words on a refusal. Who may is the API's (its route table); the session is the host's.
+import { db } from './db'
 import { normalizeEmail } from './email-recipients'
-import { isDuplicateEmailError, isDuplicatePhoneError, DUPLICATE_PHONE_MESSAGE } from './db-errors'
+import { takenByAnother } from './db-errors'
 import {
   createPerson, findEmailOwner, updatePerson, softDeletePersons, getActiveStudents,
   createFamily as createFamilyRow, hardDeleteFamily, FamilyStillReferenced, getFamily,
@@ -9,7 +10,7 @@ import {
 } from './roster-families'
 
 import { fieldOf, childMissingFirstGradeYear, type FormFields } from './form-fields'
-export { fieldOf, formFields, childMissingFirstGradeYear, type FormFields } from './form-fields'
+export { fieldOf,   type FormFields } from './form-fields'
 
 function str(f: FormFields, key: string): string | null {
   return (fieldOf(f, key) ?? '').trim() || null
@@ -46,8 +47,6 @@ export async function emailCheck(tenantId: string, familyId: string, email: stri
       : `${email} already belongs to someone else in the roster, so it cannot also be ${label}'s. If it is yours, sign in with it; otherwise use a different address.`,
   }
 }
-
-const DUPLICATE_EMAIL = "That email is already registered in the system. If it's yours, log in with it instead of adding it here; otherwise use a different email."
 
 const NOT_IN_FAMILY = 'One of the children on this form is not in this family any more. Open the family again and make your changes there.'
 
@@ -88,50 +87,48 @@ export async function createFamilyAct(tenantId: string, f: FormFields): Promise<
   }
 
   // The family is made first and every person is born into it: the store refuses a roster person without a
-  // family, so a person made first would be refused. A refused person removes the
-  // family and whoever was already in it.
-  let motherId: string | null = null
-  let fatherId: string | null = null
-  const familyId = await createFamilyRow(tenantId, {
-    addr1: str(f, 'addr1'), addr2: str(f, 'addr2'), city: str(f, 'city'), state: str(f, 'state'), zip: str(f, 'zip'),
-  })
+  // family, so a person made first would be refused. One transaction: a refused person leaves nothing behind.
   try {
-    if (motherFirst) {
-      motherId = await createPerson(tenantId, {
-        firstName: motherFirst, lastName: str(f, 'motherLastName'), role: 'mother', gender: 'female', phone: motherPhone, email: motherEmail, familyId,
-      })
-    }
-    if (fatherFirst) {
-      fatherId = await createPerson(tenantId, {
-        firstName: fatherFirst, lastName: str(f, 'fatherLastName'), role: 'father', gender: 'male', phone: fatherPhone, email: fatherEmail, familyId,
-      })
-    }
-    await setFamilyParents(tenantId, familyId, motherId, fatherId)
-    const count = int(f, 'studentCount') ?? 0
-    for (let i = 0; i < count; i++) {
-      const firstName = str(f, `student_${i}_firstName`)
-      if (!firstName) continue
-      const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
-      await createPerson(tenantId, {
-        firstName,
-        lastName: str(f, `student_${i}_lastName`),
-        role: gender,
-        gender,
-        birthDate: str(f, `student_${i}_birthDate`),
-        firstGradeYear: int(f, `student_${i}_firstGradeYear`),
-        preferredLanguage: str(f, `student_${i}_language`),
-        email: emailField(f, `student_${i}_email`),
-        guardian: int(f, `student_${i}_guardian`) ?? 0,
-        familyId,
-      })
-    }
+    return await db.transaction(async tx => {
+      let motherId: string | null = null
+      let fatherId: string | null = null
+      const familyId = await createFamilyRow(tenantId, {
+        addr1: str(f, 'addr1'), addr2: str(f, 'addr2'), city: str(f, 'city'), state: str(f, 'state'), zip: str(f, 'zip'),
+      }, tx)
+      if (motherFirst) {
+        motherId = await createPerson(tenantId, {
+          firstName: motherFirst, lastName: str(f, 'motherLastName'), role: 'mother', gender: 'female', phone: motherPhone, email: motherEmail, familyId,
+        }, tx)
+      }
+      if (fatherFirst) {
+        fatherId = await createPerson(tenantId, {
+          firstName: fatherFirst, lastName: str(f, 'fatherLastName'), role: 'father', gender: 'male', phone: fatherPhone, email: fatherEmail, familyId,
+        }, tx)
+      }
+      await setFamilyParents(tenantId, familyId, motherId, fatherId, tx)
+      const count = int(f, 'studentCount') ?? 0
+      for (let i = 0; i < count; i++) {
+        const firstName = str(f, `student_${i}_firstName`)
+        if (!firstName) continue
+        const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
+        await createPerson(tenantId, {
+          firstName,
+          lastName: str(f, `student_${i}_lastName`),
+          role: gender,
+          gender,
+          birthDate: str(f, `student_${i}_birthDate`),
+          firstGradeYear: int(f, `student_${i}_firstGradeYear`),
+          preferredLanguage: str(f, `student_${i}_language`),
+          email: emailField(f, `student_${i}_email`),
+          guardian: int(f, `student_${i}_guardian`) ?? 0,
+          familyId,
+        }, tx)
+      }
+      return { familyId }
+    })
   } catch (err) {
-    await hardDeleteFamily(tenantId, familyId)
-    if (isDuplicateEmailError(err)) return { error: DUPLICATE_EMAIL }
-    if (isDuplicatePhoneError(err)) return { error: DUPLICATE_PHONE_MESSAGE }
-    throw err
+    return takenByAnother(err)
   }
-  return { familyId }
 }
 
 /** The family edit form saved: its parents, address and children; a child left off the form is removed. `editorId`
@@ -171,10 +168,8 @@ export async function updateFamilyAct(tenantId: string, familyId: string, editor
   // ONE ADDRESS PER PERSON, CHECKED BEFORE ANYTHING IS WRITTEN — and the refusal says
   // WHERE the address already is, so a parent can tell when it is on another record of the very family being edited.
   //
-  // It runs BEFORE the writes for a second reason: these updates are not in a
-  // transaction, so a 23505 raised half way through leaves the parents saved and the
-  // students not. An address another record holds is caught here, before anything is written. A duplicate phone, or one
-  // new address typed on two rows of this form, is not: it is refused at its write, and what was written before it stays.
+  // An address another record holds is caught here. A duplicate phone, or one new address typed on two rows of this form,
+  // is refused by the store at its write, and the whole form with it.
   const submitted: { email: string; personId: string | null; label: string }[] = []
   if (motherFirst && motherEmail) submitted.push({ email: motherEmail, personId: family.motherId, label: 'the mother' })
   if (fatherFirst && fatherEmail) submitted.push({ email: fatherEmail, personId: family.fatherId, label: 'the father' })
@@ -192,71 +187,71 @@ export async function updateFamilyAct(tenantId: string, familyId: string, editor
   let fatherId: string | null = family.fatherId
   const submittedIds: string[] = []
   try {
-    if (motherFirst) {
-      if (motherId) {
-        await updatePerson(tenantId, motherId, { firstName: motherFirst, lastName: str(f, 'motherLastName'), phone: motherPhone, email: motherEmail }, editorId)
-      } else {
-        motherId = await createPerson(tenantId, {
-          firstName: motherFirst, lastName: str(f, 'motherLastName'), role: 'mother', gender: 'female', phone: motherPhone, email: motherEmail, familyId,
-        })
+    await db.transaction(async tx => {
+      if (motherFirst) {
+        if (motherId) {
+          await updatePerson(tenantId, motherId, { firstName: motherFirst, lastName: str(f, 'motherLastName'), phone: motherPhone, email: motherEmail }, editorId, tx)
+        } else {
+          motherId = await createPerson(tenantId, {
+            firstName: motherFirst, lastName: str(f, 'motherLastName'), role: 'mother', gender: 'female', phone: motherPhone, email: motherEmail, familyId,
+          }, tx)
+        }
       }
-    }
-    if (fatherFirst) {
-      if (fatherId) {
-        await updatePerson(tenantId, fatherId, { firstName: fatherFirst, lastName: str(f, 'fatherLastName'), phone: fatherPhone, email: fatherEmail }, editorId)
-      } else {
-        fatherId = await createPerson(tenantId, {
-          firstName: fatherFirst, lastName: str(f, 'fatherLastName'), role: 'father', gender: 'male', phone: fatherPhone, email: fatherEmail, familyId,
-        })
+      if (fatherFirst) {
+        if (fatherId) {
+          await updatePerson(tenantId, fatherId, { firstName: fatherFirst, lastName: str(f, 'fatherLastName'), phone: fatherPhone, email: fatherEmail }, editorId, tx)
+        } else {
+          fatherId = await createPerson(tenantId, {
+            firstName: fatherFirst, lastName: str(f, 'fatherLastName'), role: 'father', gender: 'male', phone: fatherPhone, email: fatherEmail, familyId,
+          }, tx)
+        }
       }
-    }
-    await updateFamilyRow(tenantId, familyId, {
-      motherId, fatherId,
-      addr1: str(f, 'addr1'), addr2: str(f, 'addr2'), city: str(f, 'city'), state: str(f, 'state'), zip: str(f, 'zip'),
-    }, editorId)
+      await updateFamilyRow(tenantId, familyId, {
+        motherId, fatherId,
+        addr1: str(f, 'addr1'), addr2: str(f, 'addr2'), city: str(f, 'city'), state: str(f, 'state'), zip: str(f, 'zip'),
+      }, editorId, tx)
 
-    const count = int(f, 'studentCount') ?? 0
-    for (let i = 0; i < count; i++) {
-      const firstName = str(f, `student_${i}_firstName`)
-      const existingId = str(f, `student_${i}_id`)
-      if (existingId) {
-        submittedIds.push(existingId)
-        const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
-        await updatePerson(tenantId, existingId, {
-          firstName: firstName || '',
-          lastName: str(f, `student_${i}_lastName`),
-          role: gender,
-          gender,
-          birthDate: str(f, `student_${i}_birthDate`),
-          firstGradeYear: int(f, `student_${i}_firstGradeYear`),
-          preferredLanguage: str(f, `student_${i}_language`),
-          email: emailField(f, `student_${i}_email`),
-          guardian: int(f, `student_${i}_guardian`) ?? 0,
-        }, editorId)
-      } else if (firstName) {
-        const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
-        const id = await createPerson(tenantId, {
-          firstName,
-          lastName: str(f, `student_${i}_lastName`),
-          role: gender,
-          gender,
-          birthDate: str(f, `student_${i}_birthDate`),
-          firstGradeYear: int(f, `student_${i}_firstGradeYear`),
-          preferredLanguage: str(f, `student_${i}_language`),
-          email: emailField(f, `student_${i}_email`),
-          guardian: int(f, `student_${i}_guardian`) ?? 0,
-          familyId,
-        })
-        submittedIds.push(id)
+      const count = int(f, 'studentCount') ?? 0
+      for (let i = 0; i < count; i++) {
+        const firstName = str(f, `student_${i}_firstName`)
+        const existingId = str(f, `student_${i}_id`)
+        if (existingId) {
+          submittedIds.push(existingId)
+          const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
+          await updatePerson(tenantId, existingId, {
+            firstName: firstName || '',
+            lastName: str(f, `student_${i}_lastName`),
+            role: gender,
+            gender,
+            birthDate: str(f, `student_${i}_birthDate`),
+            firstGradeYear: int(f, `student_${i}_firstGradeYear`),
+            preferredLanguage: str(f, `student_${i}_language`),
+            email: emailField(f, `student_${i}_email`),
+            guardian: int(f, `student_${i}_guardian`) ?? 0,
+          }, editorId, tx)
+        } else if (firstName) {
+          const gender = str(f, `student_${i}_gender`) === 'girl' ? 'girl' : 'boy'
+          const id = await createPerson(tenantId, {
+            firstName,
+            lastName: str(f, `student_${i}_lastName`),
+            role: gender,
+            gender,
+            birthDate: str(f, `student_${i}_birthDate`),
+            firstGradeYear: int(f, `student_${i}_firstGradeYear`),
+            preferredLanguage: str(f, `student_${i}_language`),
+            email: emailField(f, `student_${i}_email`),
+            guardian: int(f, `student_${i}_guardian`) ?? 0,
+            familyId,
+          }, tx)
+          submittedIds.push(id)
+        }
       }
-    }
+
+      const removedIds = children.map(s => s.id).filter(id => !submittedIds.includes(id))
+      await softDeletePersons(tenantId, removedIds, tx)
+    })
   } catch (err) {
-    if (isDuplicateEmailError(err)) return { error: DUPLICATE_EMAIL }
-    if (isDuplicatePhoneError(err)) return { error: DUPLICATE_PHONE_MESSAGE }
-    throw err
+    return takenByAnother(err)
   }
-
-  const removedIds = children.map(s => s.id).filter(id => !submittedIds.includes(id))
-  await softDeletePersons(tenantId, removedIds)
   return { familyId }
 }

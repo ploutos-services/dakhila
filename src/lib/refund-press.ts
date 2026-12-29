@@ -3,7 +3,7 @@
 
 export type RefundKind = 'enrollment' | 'event' | 'donation'
 
-export const REFUND_KINDS: readonly RefundKind[] = ['enrollment', 'event', 'donation']
+const REFUND_KINDS: readonly RefundKind[] = ['enrollment', 'event', 'donation']
 
 /** Refuses a press that names no payment kind the roster refunds, or carries no request id; null when it may go on. */
 export function refundPressRefusal(kind: unknown, requestId: unknown): string | null {

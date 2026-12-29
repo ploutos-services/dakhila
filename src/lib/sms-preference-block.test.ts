@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('./db', () => ({ db: {} }))
 
 import { textingState } from './sms-consent'
-import { blockOf, stateLines } from './sms-preference-block'
+import { blockOf, stateLines } from './sms-block-words'
 import { e164 as e164With } from './phone-e164'
 
 // A country whose national numbers are ten digits under code 1, as an example rule.
@@ -37,7 +37,7 @@ describe('the block', () => {
   const reminder = 'a text the evening before an example event'
   const place = 'the example place'
   it('the block\'s words with the school\'s reminder, one line per number, and the link to the school\'s place', () => {
-    const b = blockOf([{ phone: '(555) 555-1234', state: 'send' }, { phone: '(555) 555-9876', state: 'ask' }, { phone: '555 555 0000', state: 'do-not-send' }], url, reminder, place)!
+    const b = blockOf({ lines: [{ phone: '(555) 555-1234', state: 'send' }, { phone: '(555) 555-9876', state: 'ask' }, { phone: '555 555 0000', state: 'do-not-send' }], url, reminder, place })
     expect(stateLines(reminder)).toEqual({ send: `we will send ${reminder}`, 'do-not-send': 'you have opted not to get SMS', ask: 'please update your preference' })
     expect(b.text).toBe([
       'Text messages:',
@@ -46,14 +46,11 @@ describe('the block', () => {
       '  555 555 0000: you have opted not to get SMS',
       `To change yours, sign in to ${place}: ${url}`,
     ].join('\n'))
-    expect(b.html).toContain(`<a href="${url}">${place}</a>`)
+    expect(String(b.html)).toContain(`<a href="${url}">${place}</a>`)
   })
   it('escapes what the roster wrote', () => {
-    const b = blockOf([{ phone: '<b>555</b> & co', state: 'ask' }], url, reminder, place)!
-    expect(b.html).toContain('&lt;b&gt;555&lt;/b&gt; &amp; co')
-    expect(b.html).not.toContain('<b>555')
-  })
-  it('no numbers, no block', () => {
-    expect(blockOf([], url, reminder, place)).toBeNull()
+    const b = blockOf({ lines: [{ phone: '<b>555</b> & co', state: 'ask' }], url, reminder, place })
+    expect(String(b.html)).toContain('&lt;b&gt;555&lt;/b&gt; &amp; co')
+    expect(String(b.html)).not.toContain('<b>555')
   })
 })

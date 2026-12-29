@@ -4,7 +4,7 @@
 /** A form's fields as the door read them: each name to its value, a repeated name to its values in order. */
 export type FormFields = Record<string, string | string[]>
 
-/** The fields of a FormData, as the door sends them. A file is no field here. */
+/** The fields of a FormData, as the door sends them. A file is no field here. @public a host calls it */
 export function formFields(fd: FormData): FormFields {
   const out: FormFields = {}
   for (const [k, v] of fd.entries()) {

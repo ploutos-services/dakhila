@@ -5,7 +5,7 @@ import { owedAndPaid } from './tuition-owed-store'
 import { paidDiffersFromOwed } from './tuition-owed'
 import type { TuitionDifferenceRow } from './tuition-difference-words'
 // The rows' type and their labelling live in tuition-difference-words.ts, store-free.
-export { differWords, type TuitionDifferenceRow, type TuitionDifference } from './tuition-difference-words'
+export {  type TuitionDifferenceRow, type TuitionDifference } from './tuition-difference-words'
 
 export async function tuitionDifferences(tenantId: string, year: number): Promise<TuitionDifferenceRow[]> {
   const enrollments = await enrollmentsOfYear(tenantId, year)
