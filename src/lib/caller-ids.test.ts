@@ -168,7 +168,20 @@ describe('a deposit a family asks about', () => {
   })
   describe('a family\'s own check', () => {
     const PAYER = 'SOMEBODY ELSE'
-    const asks = (typed: string, asker: 'family' | 'office', parents: [string, string][]) => {
+    const ENROLLED = '2026-10-01T12:00:00Z'
+    let history: { field: string; changedAt: Date }[] = []
+    let addedAt = '2025-01-01T00:00:00Z'
+    beforeEach(() => {
+      history = []
+      addedAt = '2025-01-01T00:00:00Z'
+      usePorts(fakePorts({
+        pool: pool as unknown as Ports['pool'],
+        deposits: { since: async () => deposits } as unknown as Ports['deposits'],
+        records: { changes: async () => history } as unknown as Ports['records'],
+      }))
+    })
+    const asks = (typed: string, asker: 'family' | 'office', names: [string, string][]) => {
+      const parents = names.map(([first, last], i) => [`parent-${i}`, first, last, addedAt, ENROLLED])
       deposits = [{ reference: 'REF', payer: PAYER, amount: '100.00', day: '2026-11-01', receivedAt: new Date('2026-11-01T12:00:00Z') }]
       rowsFor = s => /from "family_enrollments" inner join "roster_families"/.test(s.text) ? parents
         : /from "cash_enrollment_payments"/.test(s.text) && s.values.includes('REF') ? [['REF']] : []
@@ -194,7 +207,28 @@ describe('a deposit a family asks about', () => {
       await asks('Somebody Else', 'family', [['Adam', 'Example'], ['Somebody', 'Else']])
       expect(lookedFor()).toBe(true)
     })
+    test.each(['firstName', 'lastName'])('a parent whose %s was changed after the enrollment takes nothing', async field => {
+      history = [{ field, changedAt: new Date('2026-10-02T00:00:00Z') }]
+      expect(await asks('Somebody Else', 'family', [['Somebody', 'Else']])).toEqual({ status: 'not_found' })
+      expect(lookedFor()).toBe(false)
+    })
+    test('a name changed before the enrollment, or another field after it, stops nothing', async () => {
+      history = [{ field: 'phone', changedAt: new Date('2026-10-02T00:00:00Z') }, { field: 'lastName', changedAt: new Date('2026-09-30T00:00:00Z') }]
+      await asks('Somebody Else', 'family', [['Somebody', 'Else']])
+      expect(lookedFor()).toBe(true)
+    })
+    test('a parent added after the enrollment takes nothing', async () => {
+      addedAt = '2026-10-02T00:00:00Z'
+      await asks('Somebody Else', 'family', [['Somebody', 'Else']])
+      expect(lookedFor()).toBe(false)
+    })
+    test('a history too long to read whole counts as changed', async () => {
+      history = Array.from({ length: 500 }, () => ({ field: 'phone', changedAt: new Date('2026-10-02T00:00:00Z') }))
+      await asks('Somebody Else', 'family', [['Somebody', 'Else']])
+      expect(lookedFor()).toBe(false)
+    })
     test('the office may check any name', async () => {
+      history = [{ field: 'lastName', changedAt: new Date('2026-10-02T00:00:00Z') }]
       await asks('Somebody Else', 'office', [])
       expect(lookedFor()).toBe(true)
     })

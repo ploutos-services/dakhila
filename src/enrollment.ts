@@ -254,7 +254,7 @@ export const ENROLLMENT_ROUTES: Route[] = [
   },
   {
     method: 'POST', path: `${T}/enrollments/{id}/zelle-check`, operationId: 'enrollment.checkZelle',
-    summary: "Search the school's Zelle deposits since the enrollment was made for a payment from the name given; for a family, the name must be a parent's on its record.",
+    summary: "Search the school's Zelle deposits since the enrollment was made for a payment from the name given; for a family, the name must be a parent's, on its record since before the enrollment.",
     permission: 'tenant.read', alsoAllowed: `${OWN_FAMILY}, when the enrollment is that family's`,
     allowed: async c => {
       if (may(c.caller, 'tenant.read')) return true

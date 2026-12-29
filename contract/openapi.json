@@ -2593,7 +2593,7 @@
     "/v1/tenants/{slug}/enrollments/{id}/zelle-check": {
       "post": {
         "operationId": "enrollment.checkZelle",
-        "summary": "Search the school's Zelle deposits since the enrollment was made for a payment from the name given; for a family, the name must be a parent's on its record.",
+        "summary": "Search the school's Zelle deposits since the enrollment was made for a payment from the name given; for a family, the name must be a parent's, on its record since before the enrollment.",
         "security": [
           {
             "rosterToken": []

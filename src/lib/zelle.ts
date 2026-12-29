@@ -11,6 +11,7 @@ import {
 } from '../tables'
 import { eq, and, isNull, inArray, ne, or, sql } from 'drizzle-orm'
 import { sendEmail } from './mail'
+import { fieldHistory } from './record-history'
 import { platformEmail } from './email-template'
 import { catalogValue } from './message-catalog'
 import { getTenantBySlug } from './tenant'
@@ -257,15 +258,25 @@ async function usedReferences(tenantId: string, references: string[]): Promise<S
   return new Set([...enrollments, ...eventsPaid, ...incoming].flatMap(r => r.ref ? [r.ref] : []))
 }
 
-/** The names of the father and the mother on the record of an enrollment's family. */
-async function parentNames(tenantId: string, enrollmentId: string): Promise<string[]> {
+// More changes than this on one record are not read; the name then counts as changed.
+const HISTORY_READ = 500
+
+/** The names of the father and the mother of an enrollment's family who stood on its record, under that name, when the
+ *  enrollment was made. A family may edit its own record, so a parent added or renamed since is left out. */
+async function parentNamesAtEnrollment(tenantId: string, enrollmentId: string): Promise<string[]> {
   const parents = await db
-    .select({ firstName: persons.firstName, lastName: persons.lastName })
+    .select({ id: persons.id, firstName: persons.firstName, lastName: persons.lastName, addedAt: persons.createdAt, enrolledAt: familyEnrollments.createdAt })
     .from(familyEnrollments)
     .innerJoin(rosterFamilies, eq(rosterFamilies.id, familyEnrollments.familyId))
     .innerJoin(persons, or(eq(persons.id, rosterFamilies.fatherId), eq(persons.id, rosterFamilies.motherId)))
     .where(and(eq(familyEnrollments.id, enrollmentId), eq(familyEnrollments.tenantId, tenantId), isNull(persons.deletedAt)))
-  return parents.map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`)
+  const stood = await Promise.all(parents.map(async p => {
+    if (p.addedAt > p.enrolledAt) return false
+    const changes = await fieldHistory(p.id, HISTORY_READ)
+    return changes.length < HISTORY_READ
+      && !changes.some(c => (c.field === 'firstName' || c.field === 'lastName') && c.changedAt > p.enrolledAt)
+  }))
+  return parents.filter((_, i) => stood[i]).map(p => `${p.firstName ?? ''} ${p.lastName ?? ''}`)
 }
 
 // Participant-triggered check: search the deposits since enrollment date for a payment
@@ -278,8 +289,8 @@ export async function checkZelleForFamily(
   asker: 'family' | 'office',
 ): Promise<ZelleCheckResult> {
   // A FAMILY CLAIMS ONLY A PARENT'S PAYMENT: another payer's name typed here would take that payer's deposit. A payment
-  // sent under any other name is the office's to confirm.
-  if (asker === 'family' && !(await parentNames(tenantId, enrollmentId)).some(n => sameFirstAndLastName(n, searchName))) {
+  // sent under any other name, or a parent's name put on the record since the enrollment, is the office's to confirm.
+  if (asker === 'family' && !(await parentNamesAtEnrollment(tenantId, enrollmentId)).some(n => sameFirstAndLastName(n, searchName))) {
     return { status: 'not_found' }
   }
   const deposits = await readZelleDeposits(tenantId, sinceDate)
