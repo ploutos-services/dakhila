@@ -38,6 +38,7 @@ function needed<K extends string>(b: unknown, ...keys: K[]): Record<K, string> |
   return out
 }
 const MISSING = refused('Missing parameters')
+const NOT_HERE = refused('No such student or class')
 
 export const FAMILY_ACT_ROUTES: Route[] = [
   {
@@ -149,8 +150,7 @@ export const FAMILY_ACT_ROUTES: Route[] = [
     handle: async c => {
       const b = needed(c.body, 'studentId', 'classId')
       if (!b) return MISSING
-      await assignStudentToClass(c.tenant.id, b.studentId, b.classId)
-      return done()
+      return (await assignStudentToClass(c.tenant.id, b.studentId, b.classId)) ? done() : NOT_HERE
     },
   },
   {
@@ -175,8 +175,7 @@ export const FAMILY_ACT_ROUTES: Route[] = [
     handle: async c => {
       const b = needed(c.body, 'removeEnrollmentId', 'studentId', 'newClassId')
       if (!b) return MISSING
-      await swapClassAssignment(c.tenant.id, b.removeEnrollmentId, b.studentId, b.newClassId)
-      return done()
+      return (await swapClassAssignment(c.tenant.id, b.removeEnrollmentId, b.studentId, b.newClassId)) ? done() : NOT_HERE
     },
   },
   {

@@ -53,8 +53,20 @@ export async function createClass(tenantId: string, data: ClassData): Promise<st
   })
 }
 
-export async function assignStudentToClass(tenantId: string, studentId: string, classId: string): Promise<void> {
+/** Whether the person, alive in the record, and every one of the classes are the tenant's. */
+async function areTenants(tenantId: string, personId: string, classIds: string[]): Promise<boolean> {
+  const [person] = await db.select({ id: persons.id }).from(persons)
+    .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId), isNull(persons.deletedAt))).limit(1)
+  const classes = await db.select({ id: rosterAvailableClasses.id }).from(rosterAvailableClasses)
+    .where(and(eq(rosterAvailableClasses.tenantId, tenantId), inArray(rosterAvailableClasses.id, classIds)))
+  return !!person && classes.length === new Set(classIds).size
+}
+
+/** Put a student in a class; false, with nothing written, when the student or the class is not the tenant's. */
+export async function assignStudentToClass(tenantId: string, studentId: string, classId: string): Promise<boolean> {
+  if (!(await areTenants(tenantId, studentId, [classId]))) return false
   await db.insert(rosterEnrollments).values({ tenantId, studentId, classId }).onConflictDoNothing()
+  return true
 }
 
 export async function removeClassAssignment(tenantId: string, enrollmentId: string): Promise<void> {
@@ -66,12 +78,15 @@ export async function removeClassAssignment(tenantId: string, enrollmentId: stri
     ))
 }
 
+/** Take one class assignment off and make another; false, with nothing written, when the student or the new class is not
+ *  the tenant's. */
 export async function swapClassAssignment(
   tenantId: string,
   removeEnrollmentId: string,
   studentId: string,
   newClassId: string,
-): Promise<void> {
+): Promise<boolean> {
+  if (!(await areTenants(tenantId, studentId, [newClassId]))) return false
   await db.transaction(async tx => {
     await tx.update(rosterEnrollments)
       .set({ deletedAt: now() })
@@ -94,6 +109,7 @@ export async function swapClassAssignment(
       await tx.insert(rosterEnrollments).values({ tenantId, studentId, classId: newClassId })
     }
   })
+  return true
 }
 
 /** Set or clear (null) a class's section. */
@@ -110,11 +126,7 @@ export async function setClassSection(tenantId: string, classId: string, section
 /** Make a person a teacher of each class that does not already have them, as the type given; false, with nothing written,
  *  when the person or a class is not the tenant's. */
 export async function assignTeacherToClasses(tenantId: string, classIds: string[], personId: string, typeOfTeacher: TeacherType): Promise<boolean> {
-  const [person] = await db.select({ id: persons.id }).from(persons)
-    .where(and(eq(persons.id, personId), eq(persons.tenantId, tenantId), isNull(persons.deletedAt))).limit(1)
-  const classes = await db.select({ id: rosterAvailableClasses.id }).from(rosterAvailableClasses)
-    .where(and(eq(rosterAvailableClasses.tenantId, tenantId), inArray(rosterAvailableClasses.id, classIds)))
-  if (!person || classes.length !== new Set(classIds).size) return false
+  if (!(await areTenants(tenantId, personId, classIds))) return false
   for (const classId of classIds) {
     const existing = await db.select().from(rosterTeachers)
       .where(and(eq(rosterTeachers.classId, classId), eq(rosterTeachers.personId, personId)))

@@ -11,7 +11,7 @@ import { matchPaymentToDonation } from './bursar'
 import { updateFamilyAddressAct } from './roster-person-acts'
 import { saveFamilyEnrollment } from './family-enrollment-writes'
 import { checkZelleForFamily } from './zelle'
-import { removeTeacherFromClasses } from './roster-class-writes'
+import { assignStudentToClass, removeTeacherFromClasses, swapClassAssignment } from './roster-class-writes'
 import { rosterClassLabelParts } from './classroom-roster'
 import { markRehearsalSent, setRehearsalGoogleEvent, setWithdrawKeys } from './rehearsal-writes'
 import { enrollmentFamilyId } from './enrollment-family'
@@ -113,6 +113,29 @@ describe('a class, a rehearsal, an enrollment and a donation, by id', () => {
       expect(s.text).toContain('"tenant_id" = ')
       expect(s.values).toContain(TENANT)
     }
+  })
+})
+
+describe('a student put in a class, or moved to another', () => {
+  const acts: [string, () => Promise<boolean>][] = [
+    ['put in', () => assignStudentToClass(TENANT, 's', 'c')],
+    ['moved', () => swapClassAssignment(TENANT, 'e', 's', 'c')],
+  ]
+  /** The store holds the student, the class, or both, as the tenant's own. */
+  const holding = (...tables: string[]) => { rowsFor = s => tables.some(t => s.text.includes(`from "${t}"`)) ? [['x']] : [] }
+
+  test.each(acts)('%s: another tenant\'s student or class writes nothing', async (_, act) => {
+    for (const held of [[], ['persons'], ['roster_available_classes']]) {
+      holding(...held)
+      expect(await act()).toBe(false)
+    }
+    expect(writes()).toEqual([])
+    for (const s of ran) expect(s.values).toContain(TENANT)
+  })
+  test.each(acts)('%s: the tenant\'s own student and class are written', async (_, act) => {
+    holding('persons', 'roster_available_classes')
+    expect(await act()).toBe(true)
+    expect(writes().at(-1)!.text).toContain('insert into "roster_enrollments"')
   })
 })
 
